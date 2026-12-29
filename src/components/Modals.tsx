@@ -9,6 +9,7 @@ import {
   LogOut,
   Mail,
   Moon,
+  Palette,
   Search,
   Shield,
   Smartphone,
@@ -29,11 +30,17 @@ import {
   playMessageNotification,
   setSoundEnabled,
 } from '../utils/sounds';
+import { MESSENGER_THEMES, type ThemeId } from '../utils/themes';
 import {
   createEncryptedBackup,
   decryptAndRestoreBackup,
+  getAutoBackupConfig,
+  saveAutoBackupConfig,
+  sendBackupEmailOtp,
   triggerDownload,
   trySendBackupToEmail,
+  verifyBackupEmailOtp,
+  type AutoBackupConfig,
 } from '../services/cryptoBackup';
 import {
   acceptFriendRequest,
@@ -387,6 +394,8 @@ export const NewGroupModal: React.FC<NewGroupModalProps> = ({ friends, onCreate,
 interface SettingsModalProps {
   me: UserProfile;
   darkMode: boolean;
+  accentTheme: ThemeId;
+  onChangeAccentTheme: (t: ThemeId) => void;
   onToggleDark: () => void;
   onProfileUpdated: (p: UserProfile) => void;
   onRestored: () => void;
@@ -401,6 +410,8 @@ interface SettingsModalProps {
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   me,
   darkMode,
+  accentTheme,
+  onChangeAccentTheme,
   onToggleDark,
   onProfileUpdated,
   onRestored,
@@ -423,12 +434,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const callingPreviewRef = React.useRef<OutgoingCallTone | null>(null);
   const ringingPreviewRef = React.useRef<IncomingRingtone | null>(null);
 
+  const [autoCfg, setAutoCfg] = useState<AutoBackupConfig>(() =>
+    getAutoBackupConfig(me.uid, me.email)
+  );
+  const [otpCode, setOtpCode] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpStatus, setOtpStatus] = useState('');
+  const [otpBusy, setOtpBusy] = useState(false);
+
   React.useEffect(() => {
     return () => {
       callingPreviewRef.current?.stop();
       ringingPreviewRef.current?.stop();
     };
   }, []);
+
+  const updateAutoCfg = (patch: Partial<AutoBackupConfig>) => {
+    setAutoCfg((prev) => {
+      const next = { ...prev, ...patch };
+      saveAutoBackupConfig(me.uid, next);
+      return next;
+    });
+  };
 
   const [backupPassword, setBackupPassword] = useState('');
   const [backupNotice, setBackupNotice] = useState('');
@@ -466,20 +493,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setBackupError('');
     setBackupNotice('');
     if (backupPassword.length < 6) {
-      setBackupError('Enter a backup password (min 6 characters).');
+      setBackupError('Enter a password (min 6 chars).');
       return;
     }
+    const targetEmail = (autoCfg.email || me.email).trim().toLowerCase();
     setBusyBackup(true);
     try {
-      const { filename, json, counts } = await createEncryptedBackup(me.uid, me.email, backupPassword);
-      // Always download locally so the user has an immediate copy
+      const { filename, json, counts } = await createEncryptedBackup(me.uid, targetEmail, backupPassword);
       triggerDownload(filename, json);
-      // Attempt direct email send via authenticated SMTP backend if configured
-      const mailResult = await trySendBackupToEmail(filename, json);
+      const mailResult = await trySendBackupToEmail(filename, json, targetEmail);
+      updateAutoCfg({ lastBackupAt: Date.now(), email: targetEmail });
       setBackupNotice(
         mailResult.sent
-          ? `Backup sent to ${me.email}.`
-          : `Backup saved (${counts.chats} chats).`
+          ? `Sent to ${targetEmail}.`
+          : `Saved (${counts.chats} chats).`
       );
       setBackupPassword('');
     } catch (err) {
@@ -500,7 +527,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setRestoreError('');
     setRestoreNotice('');
     if (!restoreFileText) {
-      setRestoreError('Please choose your .json backup file first.');
+      setRestoreError('Please choose your backup file first.');
       return;
     }
     if (!restorePassword) {
@@ -522,9 +549,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   return (
     <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
       <div className="w-full max-w-lg max-h-[90vh] flex flex-col bg-white dark:bg-[#111b21] rounded-2xl shadow-2xl border border-[#e9edef] dark:border-[#222d34] overflow-hidden animate-fade-up">
-        <div className="px-5 py-4 bg-[#008069] dark:bg-[#202c33] text-white flex items-center justify-between">
+        <div className="px-5 py-4 dc-bg-gradient text-white flex items-center justify-between">
           <h2 className="font-semibold text-base">Settings</h2>
-          <button type="button" onClick={onClose} className="p-1.5 rounded-full hover:bg-white/15">
+          <button type="button" onClick={onClose} className="p-1.5 rounded-full hover:bg-white/15 transition">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -535,7 +562,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="flex items-center gap-4">
               <label className="relative cursor-pointer shrink-0">
                 <Avatar src={photoURL} name={displayName} size="lg" />
-                <span className="absolute bottom-0 right-0 w-6 h-6 rounded-full bg-[#00a884] text-white flex items-center justify-center">
+                <span className="absolute bottom-0 right-0 w-6 h-6 rounded-full dc-bg-primary text-white flex items-center justify-center shadow">
                   <Camera className="w-3.5 h-3.5" />
                 </span>
                 <input type="file" accept="image/*" className="hidden" onChange={handlePhotoChange} />
@@ -565,11 +592,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               />
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-xs text-[#00a884]">{profileNotice}</span>
+              <span className="text-xs dc-text-primary">{profileNotice}</span>
               <button
                 type="button"
                 onClick={handleSaveProfile}
-                className="px-4 py-1.5 rounded-full bg-[#00a884] text-white text-xs font-semibold hover:bg-[#008069] transition"
+                className="px-4 py-1.5 rounded-full dc-bg-primary text-white text-xs font-semibold transition active:scale-95"
               >
                 Save
               </button>
@@ -578,26 +605,53 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           <div className="h-px bg-[#e9edef] dark:bg-[#222d34]" />
 
-          {/* Theme */}
-          <section className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              {darkMode ? <Moon className="w-5 h-5 text-[#00a884]" /> : <Sun className="w-5 h-5 text-[#008069]" />}
-              <p className="text-sm font-medium text-[#111b21] dark:text-[#e9edef]">Theme</p>
+          {/* Themes & Dark/Light */}
+          <section className="space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-pink-500 to-orange-400 text-white flex items-center justify-center shadow-sm">
+                  <Palette className="w-4 h-4" />
+                </span>
+                <p className="text-sm font-medium text-[#111b21] dark:text-[#e9edef]">Themes</p>
+              </div>
+              <button
+                type="button"
+                onClick={onToggleDark}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#f0f2f5] dark:bg-[#202c33] text-xs font-semibold text-[#111b21] dark:text-[#e9edef] transition active:scale-95"
+              >
+                {darkMode ? <Moon className="w-3.5 h-3.5 text-sky-400" /> : <Sun className="w-3.5 h-3.5 text-amber-500" />}
+                {darkMode ? 'Dark' : 'Light'}
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={onToggleDark}
-              className="px-4 py-1.5 rounded-full bg-[#f0f2f5] dark:bg-[#202c33] text-xs font-semibold text-[#111b21] dark:text-[#e9edef]"
-            >
-              {darkMode ? 'Dark' : 'Light'}
-            </button>
+            <div className="grid grid-cols-6 gap-2">
+              {MESSENGER_THEMES.map((t) => {
+                const active = accentTheme === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => onChangeAccentTheme(t.id)}
+                    title={t.name}
+                    aria-label={`${t.name} theme`}
+                    style={{ background: t.swatch }}
+                    className={`h-10 rounded-2xl flex items-center justify-center text-white shadow-sm transition hover:scale-105 active:scale-95 ${
+                      active ? 'ring-2 ring-offset-2 ring-offset-white dark:ring-offset-[#111b21] ring-[#111b21] dark:ring-white' : ''
+                    }`}
+                  >
+                    {active && <Check className="w-4 h-4 stroke-[3]" />}
+                  </button>
+                );
+              })}
+            </div>
           </section>
 
           {/* Install App */}
           {!isInstalled && onInstallApp && (
             <section className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
-                <Smartphone className="w-5 h-5 text-[#00a884] shrink-0" />
+                <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-500 text-white flex items-center justify-center shadow-sm shrink-0">
+                  <Smartphone className="w-4 h-4" />
+                </span>
                 <p className="text-sm font-medium text-[#111b21] dark:text-[#e9edef]">
                   Install App
                 </p>
@@ -605,7 +659,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <button
                 type="button"
                 onClick={onInstallApp}
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#00a884] hover:bg-[#008069] text-white text-xs font-semibold shrink-0 transition"
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full dc-bg-primary text-white text-xs font-semibold shrink-0 transition active:scale-95"
               >
                 <Download className="w-3.5 h-3.5" />
                 Install
@@ -617,7 +671,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {onOpenHiddenVault && (
             <section className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
-                <Lock className="w-5 h-5 text-[#00a884] shrink-0" />
+                <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-amber-500 to-orange-500 text-white flex items-center justify-center shadow-sm shrink-0">
+                  <Lock className="w-4 h-4" />
+                </span>
                 <p className="text-sm font-medium text-[#111b21] dark:text-[#e9edef]">
                   Hidden Chats
                 </p>
@@ -628,7 +684,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   onClose();
                   onOpenHiddenVault();
                 }}
-                className="px-4 py-1.5 rounded-full bg-[#f0f2f5] dark:bg-[#202c33] hover:bg-[#00a884]/15 text-[#111b21] dark:text-[#e9edef] text-xs font-semibold shrink-0 transition"
+                className="px-4 py-1.5 rounded-full bg-[#f0f2f5] dark:bg-[#202c33] hover:bg-black/5 dark:hover:bg-white/10 text-[#111b21] dark:text-[#e9edef] text-xs font-semibold shrink-0 transition active:scale-95"
               >
                 Open
               </button>
@@ -641,11 +697,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <section className="space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
-                {soundsOn ? (
-                  <Volume2 className="w-5 h-5 text-[#00a884]" />
-                ) : (
-                  <VolumeX className="w-5 h-5 text-[#8696a0]" />
-                )}
+                <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-sky-500 to-blue-600 text-white flex items-center justify-center shadow-sm">
+                  {soundsOn ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+                </span>
                 <p className="text-sm font-medium text-[#111b21] dark:text-[#e9edef]">
                   Sounds
                 </p>
@@ -662,9 +716,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     setPreviewing('none');
                   }
                 }}
-                className={`px-4 py-1.5 rounded-full text-xs font-semibold ${
+                className={`px-4 py-1.5 rounded-full text-xs font-semibold transition active:scale-95 ${
                   soundsOn
-                    ? 'bg-[#00a884] text-white'
+                    ? 'dc-bg-primary text-white'
                     : 'bg-[#f0f2f5] dark:bg-[#202c33] text-[#667781] dark:text-[#8696a0]'
                 }`}
               >
@@ -681,7 +735,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   setPreviewing('none');
                   playMessageNotification(true);
                 }}
-                className="px-2 py-2 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] font-medium hover:bg-[#00a884]/15 transition"
+                className="px-2 py-2 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] font-medium hover:opacity-90 transition active:scale-95"
               >
                 Message
               </button>
@@ -698,10 +752,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     setPreviewing('calling');
                   }
                 }}
-                className={`px-2 py-2 rounded-xl font-medium transition ${
+                className={`px-2 py-2 rounded-xl font-medium transition active:scale-95 ${
                   previewing === 'calling'
-                    ? 'bg-[#00a884] text-white'
-                    : 'bg-[#f0f2f5] dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] hover:bg-[#00a884]/15'
+                    ? 'dc-bg-primary text-white'
+                    : 'bg-[#f0f2f5] dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef]'
                 }`}
               >
                 {previewing === 'calling' ? 'Stop' : 'Calling'}
@@ -719,10 +773,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     setPreviewing('ringing');
                   }
                 }}
-                className={`px-2 py-2 rounded-xl font-medium transition ${
+                className={`px-2 py-2 rounded-xl font-medium transition active:scale-95 ${
                   previewing === 'ringing'
-                    ? 'bg-[#00a884] text-white'
-                    : 'bg-[#f0f2f5] dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] hover:bg-[#00a884]/15'
+                    ? 'dc-bg-primary text-white'
+                    : 'bg-[#f0f2f5] dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef]'
                 }`}
               >
                 {previewing === 'ringing' ? 'Stop' : 'Ringtone'}
@@ -736,7 +790,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   const res = await Notification.requestPermission();
                   setNotifPerm(res);
                 }}
-                className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-xl border border-[#00a884]/40 text-xs font-medium text-[#008069] dark:text-[#00a884] hover:bg-[#00a884]/10 transition"
+                className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-xl border dc-border-primary text-xs font-medium dc-text-dark hover:opacity-85 transition"
               >
                 <Bell className="w-3.5 h-3.5" />
                 {notifPerm === 'denied' ? 'Notifications Off' : 'Enable Notifications'}
@@ -746,12 +800,99 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           <div className="h-px bg-[#e9edef] dark:bg-[#222d34]" />
 
-          {/* Backup */}
-          <section className="space-y-2.5">
-            <div className="flex items-center gap-2 text-[#111b21] dark:text-[#e9edef]">
-              <Mail className="w-4 h-4 text-[#00a884]" />
-              <h3 className="text-sm font-medium">Backup Chats</h3>
+          {/* Auto Chat Backup to User-Selected Email */}
+          <section className="space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-rose-500 to-pink-500 text-white flex items-center justify-center shadow-sm">
+                  <Mail className="w-4 h-4" />
+                </span>
+                <h3 className="text-sm font-medium text-[#111b21] dark:text-[#e9edef]">Auto Backup</h3>
+              </div>
+              <div className="flex items-center gap-1 bg-[#f0f2f5] dark:bg-[#202c33] rounded-full p-0.5 text-[11px] font-semibold">
+                {(['off', 'daily', 'weekly'] as const).map((freq) => {
+                  const active = (autoCfg.enabled ? autoCfg.frequency : 'off') === freq;
+                  return (
+                    <button
+                      key={freq}
+                      type="button"
+                      onClick={() =>
+                        updateAutoCfg({
+                          enabled: freq !== 'off',
+                          frequency: freq,
+                        })
+                      }
+                      className={`px-2.5 py-1 rounded-full capitalize transition ${
+                        active
+                          ? 'dc-bg-primary text-white shadow-sm'
+                          : 'text-[#667781] dark:text-[#8696a0]'
+                      }`}
+                    >
+                      {freq}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
+
+            <div className="flex gap-2">
+              <input
+                type="email"
+                value={autoCfg.email}
+                onChange={(e) => {
+                  updateAutoCfg({ email: e.target.value });
+                  setOtpSent(false);
+                  setOtpStatus('');
+                }}
+                placeholder="Backup email"
+                className="flex-1 px-3 py-2 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-xs text-[#111b21] dark:text-[#e9edef] focus:outline-none"
+              />
+              <button
+                type="button"
+                disabled={otpBusy || !autoCfg.email.includes('@')}
+                onClick={async () => {
+                  setOtpBusy(true);
+                  setOtpStatus('');
+                  const res = await sendBackupEmailOtp(autoCfg.email.trim());
+                  setOtpBusy(false);
+                  setOtpStatus(res.message);
+                  if (res.ok) setOtpSent(true);
+                }}
+                className="px-3.5 py-2 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] hover:bg-black/5 dark:hover:bg-white/10 text-xs font-semibold text-[#111b21] dark:text-[#e9edef] shrink-0 disabled:opacity-50"
+              >
+                {otpBusy ? '…' : 'Send OTP'}
+              </button>
+            </div>
+
+            {otpSent && (
+              <div className="flex gap-2 animate-fade-up">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                  placeholder="Enter 6-digit OTP"
+                  className="flex-1 px-3 py-2 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-xs tracking-widest text-[#111b21] dark:text-[#e9edef] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await verifyBackupEmailOtp(autoCfg.email.trim(), otpCode);
+                    setOtpStatus(res.message);
+                    if (res.ok) {
+                      setOtpSent(false);
+                      setOtpCode('');
+                    }
+                  }}
+                  className="px-3.5 py-2 rounded-xl dc-bg-primary text-white text-xs font-semibold shrink-0"
+                >
+                  Verify
+                </button>
+              </div>
+            )}
+            {otpStatus && <p className="text-[11px] dc-text-dark">{otpStatus}</p>}
+
             <div className="flex gap-2">
               <div className="relative flex-1">
                 <Lock className="w-3.5 h-3.5 text-[#8696a0] absolute left-3 top-1/2 -translate-y-1/2" />
@@ -767,23 +908,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 type="button"
                 disabled={busyBackup}
                 onClick={handleBackupToEmail}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#00a884] hover:bg-[#008069] text-white text-xs font-semibold shrink-0 disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl dc-bg-primary text-white text-xs font-semibold shrink-0 disabled:opacity-60 active:scale-95 transition"
               >
                 <Download className="w-3.5 h-3.5" />
                 {busyBackup ? 'Saving…' : 'Backup'}
               </button>
             </div>
             {backupError && <p className="text-xs text-red-500">{backupError}</p>}
-            {backupNotice && <p className="text-xs text-[#008069] dark:text-[#00a884]">{backupNotice}</p>}
+            {backupNotice && <p className="text-xs dc-text-dark">{backupNotice}</p>}
           </section>
 
           {/* Restore */}
           <section className="space-y-2.5">
-            <div className="flex items-center gap-2 text-[#111b21] dark:text-[#e9edef]">
-              <Upload className="w-4 h-4 text-[#00a884]" />
+            <div className="flex items-center gap-3 text-[#111b21] dark:text-[#e9edef]">
+              <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-600 to-green-500 text-white flex items-center justify-center shadow-sm">
+                <Upload className="w-4 h-4" />
+              </span>
               <h3 className="text-sm font-medium">Restore Chats</h3>
             </div>
-            <label className="flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border border-dashed border-[#8696a0]/60 text-xs text-[#54656f] dark:text-[#8696a0] cursor-pointer hover:border-[#00a884]">
+            <label className="flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border border-dashed border-[#8696a0]/60 text-xs text-[#54656f] dark:text-[#8696a0] cursor-pointer hover:opacity-80">
               <Upload className="w-3.5 h-3.5" />
               <span className="truncate">{restoreFileName || 'Choose backup file'}</span>
               <input type="file" accept=".json,application/json" className="hidden" onChange={handleRestoreFilePick} />

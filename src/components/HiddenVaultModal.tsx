@@ -160,7 +160,7 @@ export const HiddenVaultModal: React.FC<HiddenVaultModalProps> = ({
     >
       <div className="w-full max-w-sm bg-white dark:bg-[#111b21] rounded-3xl shadow-2xl border border-[#e9edef] dark:border-[#222d34] overflow-hidden animate-fade-up">
         {/* Header */}
-        <div className="px-5 py-4 bg-gradient-to-r from-[#025144] to-[#008069] text-white flex items-center justify-between">
+        <div className="px-5 py-4 dc-bg-gradient text-white flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-2xl bg-white/15 flex items-center justify-center">
               {step === 'vault' ? <Unlock className="w-4 h-4" /> : <Lock className="w-4 h-4" />}

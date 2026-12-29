@@ -254,7 +254,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     return (
       <div className="h-full overflow-y-auto bg-[#f0f2f5] dark:bg-[#0b141a] flex items-center justify-center p-4">
         <div className="w-full max-w-md bg-white dark:bg-[#111b21] rounded-2xl shadow-lg border border-[#e9edef] dark:border-[#222d34] p-6 sm:p-8 text-center animate-fade-up">
-          <div className="w-14 h-14 mx-auto rounded-2xl bg-[#00a884]/15 text-[#00a884] flex items-center justify-center mb-4">
+          <div className="w-14 h-14 mx-auto rounded-2xl dc-bg-soft dc-text-primary flex items-center justify-center mb-4">
             <Mail className="w-7 h-7" />
           </div>
           <h1 className="text-xl font-bold text-[#111b21] dark:text-[#e9edef]">
@@ -272,7 +272,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             </div>
           )}
           {notice && (
-            <div className="mt-4 text-xs text-[#008069] dark:text-[#00a884] bg-[#e7f8f3] dark:bg-[#025144]/40 rounded-lg px-3 py-2">
+            <div className="mt-4 text-xs dc-text-dark dc-bg-soft rounded-lg px-3 py-2">
               {notice}
             </div>
           )}
@@ -299,7 +299,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   setLoading(false);
                 }
               }}
-              className="w-full py-2.5 rounded-xl bg-[#00a884] hover:bg-[#008069] disabled:opacity-60 text-white font-semibold text-sm transition"
+              className="w-full py-2.5 rounded-xl dc-bg-primary disabled:opacity-60 text-white font-semibold text-sm transition"
             >
               {loading ? 'Checking…' : 'I verified, continue'}
             </button>
@@ -338,7 +338,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     return (
       <div className="h-full overflow-y-auto bg-[#f0f2f5] dark:bg-[#0b141a] flex items-center justify-center p-4">
         <div className="w-full max-w-md bg-white dark:bg-[#111b21] rounded-2xl shadow-lg border border-[#e9edef] dark:border-[#222d34] p-6 sm:p-8 animate-fade-up">
-          <div className="flex items-center gap-2 text-[#008069] dark:text-[#00a884] font-semibold text-sm mb-2">
+          <div className="flex items-center gap-2 dc-text-dark font-semibold text-sm mb-2">
             <ShieldCheck className="w-4 h-4" />
             <span>Almost ready</span>
           </div>
@@ -353,7 +353,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             <div className="flex flex-col items-center">
               <label className="relative cursor-pointer group">
                 <Avatar src={photoURL} name={displayName || firebaseUser.email || 'U'} size="xl" />
-                <span className="absolute bottom-0 right-0 w-9 h-9 rounded-full bg-[#00a884] text-white flex items-center justify-center shadow-md group-hover:bg-[#008069] transition">
+                <span className="absolute bottom-0 right-0 w-9 h-9 rounded-full dc-bg-primary text-white flex items-center justify-center shadow-md transition">
                   <Camera className="w-4 h-4" />
                 </span>
                 <input
@@ -378,7 +378,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                   placeholder="Your name"
-                  className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] border border-transparent focus:border-[#00a884] focus:outline-none"
+                  className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] border border-transparent focus:border-[var(--dc-primary)] focus:outline-none"
                 />
               </div>
             </div>
@@ -388,7 +388,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 Unique @username
               </label>
               <div className="relative">
-                <span className="text-[#00a884] font-semibold text-sm absolute left-3.5 top-1/2 -translate-y-1/2">
+                <span className="dc-text-primary font-semibold text-sm absolute left-3.5 top-1/2 -translate-y-1/2">
                   @
                 </span>
                 <input
@@ -398,7 +398,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   value={username}
                   onChange={(e) => setUsername(normalizeUsername(e.target.value))}
                   placeholder="your_username"
-                  className="w-full pl-8 pr-3.5 py-2.5 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] border border-transparent focus:border-[#00a884] focus:outline-none"
+                  className="w-full pl-8 pr-3.5 py-2.5 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] border border-transparent focus:border-[var(--dc-primary)] focus:outline-none"
                 />
               </div>
             </div>
@@ -413,7 +413,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 value={about}
                 onChange={(e) => setAbout(e.target.value)}
                 placeholder="Hey there! I am using Dchat."
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] border border-transparent focus:border-[#00a884] focus:outline-none"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] border border-transparent focus:border-[var(--dc-primary)] focus:outline-none"
               />
             </div>
 
@@ -426,7 +426,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-3 rounded-xl bg-[#00a884] hover:bg-[#008069] disabled:opacity-60 text-white font-semibold text-sm transition"
+              className="w-full py-3 rounded-xl dc-bg-primary disabled:opacity-60 text-white font-semibold text-sm transition"
             >
               {loading ? 'Setting up profile…' : 'Enter Dchat'}
             </button>
@@ -439,8 +439,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   // Step 1: Login / Signup / Reset Password
   return (
     <div className="h-full overflow-y-auto bg-[#f0f2f5] dark:bg-[#0b141a] flex flex-col">
-      {/* Refined emerald gradient top banner */}
-      <div className="h-44 sm:h-56 bg-gradient-to-br from-[#025144] via-[#008069] to-[#00a884] shrink-0" />
+      {/* Themed gradient top banner */}
+      <div className="h-44 sm:h-56 dc-bg-gradient shrink-0" />
 
       <div className="flex-1 flex items-start justify-center px-4 -mt-32 pb-8">
         <div className="w-full max-w-md bg-white dark:bg-[#111b21] rounded-3xl shadow-2xl border border-[#e9edef] dark:border-[#222d34] overflow-hidden animate-fade-up">
@@ -449,14 +449,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               <img
                 src="/icon-192.png"
                 alt="Dchat"
-                className="w-12 h-12 rounded-2xl shadow-md ring-2 ring-[#00a884]/20"
+                className="w-12 h-12 rounded-2xl shadow-md"
               />
               <div>
                 <h1 className="text-2xl font-bold tracking-tight text-[#111b21] dark:text-[#e9edef]">
                   Dchat
                 </h1>
                 <p className="text-xs text-[#667781] dark:text-[#8696a0]">
-                  Privacy-first messaging · Founded by <strong className="text-[#008069] dark:text-[#00a884]">Dangi Brothers</strong>
+                  Privacy-first messaging · Founded by <strong className="dc-text-dark">Dangi Brothers</strong>
                 </p>
               </div>
             </div>
@@ -469,7 +469,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   setError('');
                   setNotice('');
                 }}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#008069] dark:text-[#00a884] mb-4 hover:underline"
+                className="inline-flex items-center gap-1.5 text-xs font-medium dc-text-dark mb-4 hover:underline"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 Back to Sign in
@@ -491,7 +491,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     href={standaloneUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="mb-4 flex items-center justify-center gap-1.5 text-xs font-medium text-[#008069] dark:text-[#00a884] bg-[#e7f8f3] dark:bg-[#025144]/40 py-2 px-3 rounded-lg hover:underline"
+                    className="mb-4 flex items-center justify-center gap-1.5 text-xs font-medium dc-text-dark dc-bg-soft py-2 px-3 rounded-lg hover:underline"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
                     Open in Browser to Sign In
@@ -522,7 +522,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="you@example.com"
                     autoComplete="email"
-                    className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] border border-transparent focus:border-[#00a884] focus:outline-none"
+                    className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] border border-transparent focus:border-[var(--dc-primary)] focus:outline-none"
                   />
                 </div>
               </div>
@@ -542,7 +542,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="At least 6 characters"
                       autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                      className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] border border-transparent focus:border-[#00a884] focus:outline-none"
+                      className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] border border-transparent focus:border-[var(--dc-primary)] focus:outline-none"
                     />
                   </div>
                 </div>
@@ -563,7 +563,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       placeholder="Re-enter password"
                       autoComplete="new-password"
-                      className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] border border-transparent focus:border-[#00a884] focus:outline-none"
+                      className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] border border-transparent focus:border-[var(--dc-primary)] focus:outline-none"
                     />
                   </div>
                 </div>
@@ -576,7 +576,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               )}
 
               {notice && (
-                <div className="flex items-start gap-2 text-xs text-[#008069] dark:text-[#00a884] bg-[#e7f8f3] dark:bg-[#025144]/40 rounded-lg px-3 py-2">
+                <div className="flex items-start gap-2 text-xs dc-text-dark dc-bg-soft rounded-lg px-3 py-2">
                   <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
                   <span>{notice}</span>
                 </div>
@@ -585,7 +585,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-2.5 rounded-xl bg-[#00a884] hover:bg-[#008069] disabled:opacity-60 text-white font-semibold text-sm transition"
+                className="w-full py-2.5 rounded-xl dc-bg-primary disabled:opacity-60 text-white font-semibold text-sm transition active:scale-[0.99]"
               >
                 {loading
                   ? 'Please wait…'
@@ -607,7 +607,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       setError('');
                       setNotice('');
                     }}
-                    className="hover:text-[#00a884] transition"
+                    className="hover:text-[var(--dc-primary)] transition"
                   >
                     Forgot password?
                   </button>
@@ -618,7 +618,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       setError('');
                       setNotice('');
                     }}
-                    className="font-medium text-[#008069] dark:text-[#00a884] hover:underline"
+                    className="font-medium dc-text-dark hover:underline"
                   >
                     Create account
                   </button>
@@ -631,7 +631,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     setError('');
                     setNotice('');
                   }}
-                  className="font-medium text-[#008069] dark:text-[#00a884] hover:underline ml-auto"
+                  className="font-medium dc-text-dark hover:underline ml-auto"
                 >
                   Already have an account? Sign in
                 </button>
@@ -645,13 +645,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               <button
                 type="button"
                 onClick={onInstallApp}
-                className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#00a884] hover:bg-[#008069] text-white font-semibold transition shadow-sm"
+                className="inline-flex items-center gap-1 px-3 py-1 rounded-full dc-bg-primary text-white font-semibold transition shadow-sm"
               >
                 <Download className="w-3 h-3" />
                 Install App
               </button>
             ) : (
-              <span className="text-[#00a884] font-medium">Dchat</span>
+              <span className="dc-text-primary font-medium">Dchat</span>
             )}
           </div>
         </div>

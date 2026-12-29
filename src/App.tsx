@@ -25,6 +25,7 @@ import { auth, db } from './firebase';
 import { localDb } from './services/localDb';
 import { usePwaInstall } from './hooks/usePwaInstall';
 import { playMessageNotification, playMessageSent } from './utils/sounds';
+import { applyTheme, getSavedThemeId, type ThemeId } from './utils/themes';
 import {
   acceptGroupInvite,
   blockUser,
@@ -97,6 +98,12 @@ export default function App() {
     document.documentElement.classList.toggle('dark', darkMode);
     localStorage.setItem('dchat_theme', darkMode ? 'dark' : 'light');
   }, [darkMode]);
+
+  const [accentTheme, setAccentTheme] = useState<ThemeId>(() => getSavedThemeId());
+
+  useEffect(() => {
+    applyTheme(accentTheme);
+  }, [accentTheme]);
 
   const { isInstalled, isIos, showGuide, setShowGuide, promptInstall } = usePwaInstall();
   const [installBannerDismissed, setInstallBannerDismissed] = useState(false);
@@ -910,7 +917,7 @@ export default function App() {
   if (!authReady) {
     return (
       <div className="h-full flex flex-col items-center justify-center bg-[#f0f2f5] dark:bg-[#0b141a]">
-        <div className="w-14 h-14 rounded-2xl bg-[#00a884] text-white flex items-center justify-center shadow-lg mb-3">
+        <div className="w-14 h-14 rounded-2xl dc-bg-gradient text-white flex items-center justify-center shadow-lg mb-3">
           <ShieldCheck className="w-8 h-8" />
         </div>
         <h1 className="text-lg font-bold text-[#111b21] dark:text-[#e9edef]">Dchat</h1>
@@ -954,7 +961,7 @@ export default function App() {
         } relative flex-col w-full md:w-[360px] lg:w-[400px] shrink-0 bg-white dark:bg-[#111b21] border-r border-[#e9edef] dark:border-[#222d34] h-full`}
       >
         {/* Top App Bar — clean, spacious icon arrangement */}
-        <header className="px-4 py-3 pt-safe bg-gradient-to-r from-[#025144] to-[#008069] md:from-[#f0f2f5] md:to-[#f0f2f5] dark:from-[#202c33] dark:to-[#202c33] text-white md:text-[#111b21] dark:text-[#e9edef] flex items-center justify-between shrink-0 shadow-sm md:shadow-none z-20">
+        <header className="px-4 py-3 pt-safe dc-bg-gradient md:bg-none md:bg-[#f0f2f5] dark:md:bg-[#202c33] text-white md:text-[#111b21] dark:text-[#e9edef] flex items-center justify-between shrink-0 shadow-md md:shadow-none z-20">
           <div className="flex items-center gap-3 min-w-0">
             <Avatar src={profile.photoURL} name={profile.displayName} size="sm" />
             <div className="min-w-0">
@@ -962,7 +969,7 @@ export default function App() {
                 Dchat
               </h1>
               <p className="text-[10px] opacity-85 md:text-[#667781] dark:text-[#8696a0] truncate">
-                by Dangi Brothers · @{profile.username}
+                by Dangi Brothers
               </p>
             </div>
           </div>
@@ -975,26 +982,26 @@ export default function App() {
                 setVaultMode(hasVaultPin(profile.uid) ? 'unlock' : 'setup');
                 setVaultOpen(true);
               }}
-              aria-label="Hidden chats vault"
-              title="Hidden chats vault"
-              className="relative w-9 h-9 rounded-full flex items-center justify-center hover:bg-white/15 md:hover:bg-black/5 dark:hover:bg-white/10 transition"
+              aria-label="Hidden chats"
+              title="Hidden chats"
+              className="relative w-9 h-9 rounded-full flex items-center justify-center hover:bg-white/15 md:hover:bg-black/5 dark:hover:bg-white/10 transition active:scale-90"
             >
               <Lock className="w-[18px] h-[18px]" />
               {hiddenUnread > 0 && (
-                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#00e676]" />
+                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-amber-400" />
               )}
             </button>
 
             <button
               type="button"
               onClick={() => setFindOpen(true)}
-              aria-label="Find friend"
-              title="Find friend"
-              className="relative w-9 h-9 rounded-full flex items-center justify-center hover:bg-white/15 md:hover:bg-black/5 dark:hover:bg-white/10 transition"
+              aria-label="Add friend"
+              title="Add friend"
+              className="relative w-9 h-9 rounded-full flex items-center justify-center hover:bg-white/15 md:hover:bg-black/5 dark:hover:bg-white/10 transition active:scale-90"
             >
               <UserPlus className="w-[19px] h-[19px]" />
               {incomingRequests.length > 0 && (
-                <span className="absolute top-0.5 right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#00a884] text-white text-[9px] font-bold flex items-center justify-center shadow">
+                <span className="absolute top-0.5 right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center shadow">
                   {incomingRequests.length}
                 </span>
               )}
@@ -1006,23 +1013,25 @@ export default function App() {
                 onClick={() => setHeaderMenuOpen((v) => !v)}
                 aria-label="More options"
                 title="More options"
-                className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-white/15 md:hover:bg-black/5 dark:hover:bg-white/10 transition"
+                className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-white/15 md:hover:bg-black/5 dark:hover:bg-white/10 transition active:scale-90"
               >
                 <MoreVertical className="w-[19px] h-[19px]" />
               </button>
 
               {headerMenuOpen && (
-                <div className="absolute right-0 top-11 w-56 rounded-2xl bg-white dark:bg-[#233138] text-[#111b21] dark:text-[#e9edef] shadow-2xl border border-[#e9edef] dark:border-[#2a3942] py-1.5 z-40 text-sm animate-fade-up">
+                <div className="absolute right-0 top-11 w-56 rounded-2xl bg-white dark:bg-[#233138] text-[#111b21] dark:text-[#e9edef] shadow-2xl border border-[#e9edef] dark:border-[#2a3942] p-1.5 z-40 text-sm animate-fade-up space-y-0.5">
                   <button
                     type="button"
                     onClick={() => {
                       setHeaderMenuOpen(false);
                       setNewGroupOpen(true);
                     }}
-                    className="w-full px-4 py-2.5 flex items-center gap-3 hover:bg-[#f0f2f5] dark:hover:bg-[#182229] text-left"
+                    className="w-full px-2.5 py-2 rounded-xl flex items-center gap-3 hover:bg-[#f0f2f5] dark:hover:bg-[#182229] text-left transition"
                   >
-                    <Users className="w-4 h-4 text-[#00a884]" />
-                    <span>New group chat</span>
+                    <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-sky-500 to-blue-600 text-white flex items-center justify-center shadow-sm">
+                      <Users className="w-4 h-4" />
+                    </span>
+                    <span className="font-medium">New group</span>
                   </button>
                   <button
                     type="button"
@@ -1032,10 +1041,12 @@ export default function App() {
                       setVaultMode(hasVaultPin(profile.uid) ? 'unlock' : 'setup');
                       setVaultOpen(true);
                     }}
-                    className="w-full px-4 py-2.5 flex items-center gap-3 hover:bg-[#f0f2f5] dark:hover:bg-[#182229] text-left"
+                    className="w-full px-2.5 py-2 rounded-xl flex items-center gap-3 hover:bg-[#f0f2f5] dark:hover:bg-[#182229] text-left transition"
                   >
-                    <Lock className="w-4 h-4 text-[#00a884]" />
-                    <span>Hidden chats vault</span>
+                    <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-amber-500 to-orange-500 text-white flex items-center justify-center shadow-sm">
+                      <Lock className="w-4 h-4" />
+                    </span>
+                    <span className="font-medium">Hidden chats</span>
                   </button>
                   {!isInstalled && (
                     <button
@@ -1044,10 +1055,12 @@ export default function App() {
                         setHeaderMenuOpen(false);
                         promptInstall();
                       }}
-                      className="w-full px-4 py-2.5 flex items-center gap-3 hover:bg-[#f0f2f5] dark:hover:bg-[#182229] text-left"
+                      className="w-full px-2.5 py-2 rounded-xl flex items-center gap-3 hover:bg-[#f0f2f5] dark:hover:bg-[#182229] text-left transition"
                     >
-                      <Download className="w-4 h-4 text-[#00a884]" />
-                      <span>Install app on phone</span>
+                      <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-500 text-white flex items-center justify-center shadow-sm">
+                        <Download className="w-4 h-4" />
+                      </span>
+                      <span className="font-medium">Install app</span>
                     </button>
                   )}
                   <button
@@ -1056,14 +1069,12 @@ export default function App() {
                       setHeaderMenuOpen(false);
                       setDarkMode((d) => !d);
                     }}
-                    className="w-full px-4 py-2.5 flex items-center gap-3 hover:bg-[#f0f2f5] dark:hover:bg-[#182229] text-left"
+                    className="w-full px-2.5 py-2 rounded-xl flex items-center gap-3 hover:bg-[#f0f2f5] dark:hover:bg-[#182229] text-left transition"
                   >
-                    {darkMode ? (
-                      <Sun className="w-4 h-4 text-[#00a884]" />
-                    ) : (
-                      <Moon className="w-4 h-4 text-[#008069]" />
-                    )}
-                    <span>{darkMode ? 'Light mode' : 'Dark mode'}</span>
+                    <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-rose-500 to-pink-500 text-white flex items-center justify-center shadow-sm">
+                      {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+                    </span>
+                    <span className="font-medium">{darkMode ? 'Light mode' : 'Dark mode'}</span>
                   </button>
                   <div className="my-1 h-px bg-[#e9edef] dark:bg-[#2a3942]" />
                   <button
@@ -1072,10 +1083,12 @@ export default function App() {
                       setHeaderMenuOpen(false);
                       setSettingsOpen(true);
                     }}
-                    className="w-full px-4 py-2.5 flex items-center gap-3 hover:bg-[#f0f2f5] dark:hover:bg-[#182229] text-left"
+                    className="w-full px-2.5 py-2 rounded-xl flex items-center gap-3 hover:bg-[#f0f2f5] dark:hover:bg-[#182229] text-left transition"
                   >
-                    <Settings className="w-4 h-4 text-[#54656f] dark:text-[#aebac1]" />
-                    <span>Settings &amp; backup</span>
+                    <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-slate-500 to-slate-700 text-white flex items-center justify-center shadow-sm">
+                      <Settings className="w-4 h-4" />
+                    </span>
+                    <span className="font-medium">Settings</span>
                   </button>
                 </div>
               )}
@@ -1085,20 +1098,15 @@ export default function App() {
 
         {/* Compact Phone Install Banner (hidden once installed or dismissed) */}
         {!isInstalled && !installBannerDismissed && (
-          <div className="px-3 py-2 bg-[#e7f8f3] dark:bg-[#025144]/40 border-b border-[#00a884]/20 flex items-center gap-2.5 shrink-0">
+          <div className="px-3 py-2 dc-bg-soft border-b border-[#e9edef] dark:border-[#222d34] flex items-center gap-2.5 shrink-0">
             <img src="/icon-192.png" alt="Dchat" className="w-7 h-7 rounded-lg shrink-0" />
-            <div className="flex-1 min-w-0">
-              <p className="text-xs font-semibold text-[#111b21] dark:text-[#e9edef] truncate">
-                Install Dchat on your phone
-              </p>
-              <p className="text-[10px] text-[#54656f] dark:text-[#a6e7d8] truncate">
-                Fullscreen app · Faster &amp; ready anytime
-              </p>
-            </div>
+            <p className="flex-1 text-xs font-semibold text-[#111b21] dark:text-[#e9edef] truncate">
+              Install Dchat
+            </p>
             <button
               type="button"
               onClick={promptInstall}
-              className="px-3 py-1 rounded-full bg-[#00a884] hover:bg-[#008069] text-white text-[11px] font-semibold shrink-0 transition"
+              className="px-3.5 py-1 rounded-full dc-bg-primary text-white text-[11px] font-semibold shrink-0 transition active:scale-95"
             >
               Install
             </button>
@@ -1106,7 +1114,7 @@ export default function App() {
               type="button"
               onClick={() => setInstallBannerDismissed(true)}
               aria-label="Dismiss install banner"
-              className="p-1 text-[#667781] dark:text-[#a6e7d8] hover:opacity-75"
+              className="p-1 text-[#667781] dark:text-[#aebac1] hover:opacity-75"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -1114,7 +1122,7 @@ export default function App() {
         )}
 
         {/* Tab Content */}
-        <div className="flex-1 overflow-hidden flex flex-col">
+        <div key={activeTab} className="flex-1 overflow-hidden flex flex-col animate-tab-in">
           {activeTab === 'chats' && (
             <>
               <div className="px-3 py-2 border-b border-[#e9edef] dark:border-[#222d34]">
@@ -1131,7 +1139,7 @@ export default function App() {
               </div>
 
               {groupInvites.length > 0 && (
-                <div className="px-3 py-2 space-y-2 border-b border-[#e9edef] dark:border-[#222d34] bg-[#e7f8f3] dark:bg-[#025144]/25">
+                <div className="px-3 py-2 space-y-2 border-b border-[#e9edef] dark:border-[#222d34] dc-bg-soft">
                   {groupInvites.map((inv) => (
                     <div key={inv.id} className="flex items-center justify-between gap-2 text-xs">
                       <div className="min-w-0">
@@ -1146,7 +1154,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => acceptGroupInvite(inv, profile.uid)}
-                          className="px-2.5 py-1 rounded-lg bg-[#00a884] hover:bg-[#008069] text-white font-semibold"
+                          className="px-2.5 py-1 rounded-lg dc-bg-primary text-white font-semibold transition active:scale-95"
                         >
                           Join
                         </button>
@@ -1174,7 +1182,7 @@ export default function App() {
                     }}
                     className="w-full px-4 py-3 flex items-center gap-3 hover:bg-[#f5f6f6] dark:hover:bg-[#202c33] text-left transition"
                   >
-                    <div className="w-11 h-11 rounded-full bg-[#00a884]/12 text-[#008069] dark:text-[#00a884] flex items-center justify-center shrink-0">
+                    <div className="w-11 h-11 rounded-full dc-bg-soft dc-text-dark flex items-center justify-center shrink-0">
                       <Lock className="w-5 h-5" />
                     </div>
                     <div className="flex-1 min-w-0">
@@ -1186,7 +1194,7 @@ export default function App() {
                       </p>
                     </div>
                     {hiddenUnread > 0 && (
-                      <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#00a884] text-white text-[11px] font-bold flex items-center justify-center">
+                      <span className="min-w-[20px] h-5 px-1.5 rounded-full dc-bg-primary text-white text-[11px] font-bold flex items-center justify-center">
                         {hiddenUnread}
                       </span>
                     )}
@@ -1195,7 +1203,7 @@ export default function App() {
 
                 {filteredThreads.length === 0 ? (
                   <div className="h-full flex flex-col items-center justify-center p-8 text-center">
-                    <div className="w-16 h-16 rounded-2xl bg-[#00a884]/15 text-[#00a884] flex items-center justify-center mb-4">
+                    <div className="w-16 h-16 rounded-2xl dc-bg-soft dc-text-primary flex items-center justify-center mb-4">
                       <MessageSquare className="w-7 h-7" />
                     </div>
                     <p className="text-sm font-semibold text-[#111b21] dark:text-[#e9edef]">
@@ -1207,7 +1215,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setFindOpen(true)}
-                      className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#00a884] hover:bg-[#008069] text-white text-xs font-semibold transition shadow-sm"
+                      className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-full dc-bg-primary text-white text-xs font-semibold transition active:scale-95 shadow-sm"
                     >
                       <UserPlus className="w-4 h-4" />
                       Find a Friend
@@ -1236,7 +1244,7 @@ export default function App() {
                             <span
                               className={`text-[11px] shrink-0 tabular-nums ${
                                 t.unreadCount > 0 && !t.muted
-                                  ? 'text-[#00a884] font-semibold'
+                                  ? 'dc-text-primary font-semibold'
                                   : 'text-[#667781] dark:text-[#8696a0]'
                               }`}
                             >
@@ -1263,7 +1271,7 @@ export default function App() {
                               {t.unreadCount > 0 && (
                                 <span
                                   className={`min-w-[20px] h-5 px-1.5 rounded-full text-white text-[11px] font-bold flex items-center justify-center ${
-                                    t.muted ? 'bg-[#8696a0]' : 'bg-[#00a884]'
+                                    t.muted ? 'bg-[#8696a0]' : 'dc-bg-primary'
                                   }`}
                                 >
                                   {t.unreadCount}
@@ -1357,13 +1365,13 @@ export default function App() {
                 <span
                   className={`px-5 py-1 rounded-full transition relative ${
                     active
-                      ? 'bg-[#00a884]/20 text-[#008069] dark:text-[#00a884]'
+                      ? 'dc-bg-soft dc-text-dark scale-105'
                       : 'text-[#54656f] dark:text-[#8696a0]'
                   }`}
                 >
                   <Icon className="w-5 h-5" />
                   {item.badge > 0 && (
-                    <span className="absolute -top-0.5 right-2 min-w-[16px] h-4 px-1 rounded-full bg-[#00a884] text-white text-[10px] font-bold flex items-center justify-center">
+                    <span className="absolute -top-0.5 right-2 min-w-[16px] h-4 px-1 rounded-full dc-bg-primary text-white text-[10px] font-bold flex items-center justify-center">
                       {item.badge}
                     </span>
                   )}
@@ -1388,7 +1396,7 @@ export default function App() {
             onClick={() => setFindOpen(true)}
             aria-label="Start new chat"
             title="Find friend & chat"
-            className="absolute bottom-[78px] right-4 w-13 h-13 p-3.5 rounded-2xl bg-[#00a884] hover:bg-[#008069] active:scale-95 text-white shadow-lg shadow-[#008069]/30 flex items-center justify-center transition z-10"
+            className="animate-fab-float absolute bottom-[78px] right-4 w-13 h-13 p-3.5 rounded-2xl dc-bg-primary active:scale-95 text-white shadow-lg flex items-center justify-center transition z-10"
           >
             <UserPlus className="w-5 h-5" />
           </button>
@@ -1437,16 +1445,17 @@ export default function App() {
             onUnfriend={handleUnfriend}
           />
         ) : (
-          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center bg-gradient-to-b from-[#f0f2f5] to-[#e6ecea] dark:from-[#1a252c] dark:to-[#111b21] border-b-4 border-[#00a884]">
+          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center bg-gradient-to-b from-[#f0f2f5] to-[#e6ecea] dark:from-[#1a252c] dark:to-[#111b21] border-b-4 dc-border-primary">
             <img
               src="/icon-192.png"
               alt="Dchat"
-              className="w-20 h-20 rounded-3xl shadow-xl ring-4 ring-[#00a884]/15 mb-5"
+              style={{ boxShadow: '0 0 0 5px color-mix(in srgb, var(--dc-primary) 18%, transparent), 0 20px 30px -10px rgba(0,0,0,0.18)' }}
+              className="w-20 h-20 rounded-3xl mb-5 animate-fade-up"
             />
             <h2 className="text-2xl font-bold text-[#111b21] dark:text-[#e9edef] tracking-tight">
               Dchat
             </h2>
-            <p className="text-xs font-semibold text-[#008069] dark:text-[#00a884] mt-1 tracking-wide uppercase">
+            <p className="text-xs font-semibold dc-text-dark mt-1 tracking-wide uppercase">
               by Dangi Brothers
             </p>
           </div>
@@ -1495,6 +1504,8 @@ export default function App() {
           me={profile}
           darkMode={darkMode}
           onToggleDark={() => setDarkMode((d) => !d)}
+          accentTheme={accentTheme}
+          onChangeAccentTheme={setAccentTheme}
           isInstalled={isInstalled}
           onInstallApp={promptInstall}
           onOpenHiddenVault={() => {

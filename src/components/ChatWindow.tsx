@@ -276,7 +276,14 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           </div>
           <p className="text-[11px] truncate text-[#667781] dark:text-[#8696a0]">
             {isPeerTyping ? (
-              <span className="text-[#00a884] font-medium">typing…</span>
+              <span className="inline-flex items-center gap-1 dc-text-primary font-medium">
+                typing
+                <span className="inline-flex items-center gap-0.5 ml-0.5">
+                  <span className="w-1 h-1 rounded-full dc-bg-primary typing-dot" />
+                  <span className="w-1 h-1 rounded-full dc-bg-primary typing-dot" />
+                  <span className="w-1 h-1 rounded-full dc-bg-primary typing-dot" />
+                </span>
+              </span>
             ) : thread.isGroup ? (
               `${thread.members.length} members`
             ) : isBlocked ? (
@@ -470,10 +477,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 }}
               >
                 <div
-                  className={`relative max-w-[82%] sm:max-w-[68%] rounded-xl px-2.5 py-1.5 shadow-sm text-sm ${
+                  className={`relative max-w-[82%] sm:max-w-[68%] rounded-2xl px-3 py-1.5 shadow-sm text-sm animate-msg-pop ${
                     isOwn
-                      ? 'bg-[#d9fdd3] dark:bg-[#005c4b] text-[#111b21] dark:text-[#e9edef] rounded-tr-none'
-                      : 'bg-white dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] rounded-tl-none'
+                      ? 'dc-bubble-out text-[#111b21] dark:text-[#e9edef] rounded-tr-sm'
+                      : 'bg-white dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] rounded-tl-sm'
                   }`}
                 >
                   {/* Group sender name */}
@@ -753,25 +760,33 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 </button>
 
                 {attachOpen && (
-                  <div className="absolute bottom-12 left-0 w-52 rounded-2xl bg-white dark:bg-[#233138] shadow-2xl border border-[#e9edef] dark:border-[#2a3942] py-1.5 z-30 text-xs animate-fade-up">
-                    <label className="flex items-center gap-2.5 px-4 py-2.5 hover:bg-[#f0f2f5] dark:hover:bg-[#182229] cursor-pointer">
-                      <ImageIcon className="w-4 h-4 text-[#00a884]" />
-                      <span>Photo</span>
+                  <div className="absolute bottom-12 left-0 w-48 rounded-2xl bg-white dark:bg-[#233138] shadow-2xl border border-[#e9edef] dark:border-[#2a3942] p-1.5 z-30 text-xs animate-fade-up space-y-0.5">
+                    <label className="flex items-center gap-3 px-2.5 py-2 rounded-xl hover:bg-[#f0f2f5] dark:hover:bg-[#182229] cursor-pointer transition">
+                      <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-500 text-white flex items-center justify-center shadow-sm">
+                        <ImageIcon className="w-4 h-4" />
+                      </span>
+                      <span className="font-medium">Photo</span>
                       <input type="file" accept="image/*" className="hidden" onChange={(e) => handleFileAttach(e, 'image')} />
                     </label>
-                    <label className="flex items-center gap-2.5 px-4 py-2.5 hover:bg-[#f0f2f5] dark:hover:bg-[#182229] cursor-pointer">
-                      <EyeOff className="w-4 h-4 text-amber-500" />
-                      <span>View Once</span>
+                    <label className="flex items-center gap-3 px-2.5 py-2 rounded-xl hover:bg-[#f0f2f5] dark:hover:bg-[#182229] cursor-pointer transition">
+                      <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-amber-500 to-orange-500 text-white flex items-center justify-center shadow-sm">
+                        <EyeOff className="w-4 h-4" />
+                      </span>
+                      <span className="font-medium">View Once</span>
                       <input type="file" accept="image/*" className="hidden" onChange={(e) => handleFileAttach(e, 'viewOnceImage')} />
                     </label>
-                    <label className="flex items-center gap-2.5 px-4 py-2.5 hover:bg-[#f0f2f5] dark:hover:bg-[#182229] cursor-pointer">
-                      <Video className="w-4 h-4 text-sky-500" />
-                      <span>Video</span>
+                    <label className="flex items-center gap-3 px-2.5 py-2 rounded-xl hover:bg-[#f0f2f5] dark:hover:bg-[#182229] cursor-pointer transition">
+                      <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-sky-500 to-blue-600 text-white flex items-center justify-center shadow-sm">
+                        <Video className="w-4 h-4" />
+                      </span>
+                      <span className="font-medium">Video</span>
                       <input type="file" accept="video/*" className="hidden" onChange={(e) => handleFileAttach(e, 'video')} />
                     </label>
-                    <label className="flex items-center gap-2.5 px-4 py-2.5 hover:bg-[#f0f2f5] dark:hover:bg-[#182229] cursor-pointer">
-                      <FileText className="w-4 h-4 text-emerald-600" />
-                      <span>Document</span>
+                    <label className="flex items-center gap-3 px-2.5 py-2 rounded-xl hover:bg-[#f0f2f5] dark:hover:bg-[#182229] cursor-pointer transition">
+                      <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-rose-500 to-pink-500 text-white flex items-center justify-center shadow-sm">
+                        <FileText className="w-4 h-4" />
+                      </span>
+                      <span className="font-medium">Document</span>
                       <input type="file" className="hidden" onChange={(e) => handleFileAttach(e, 'document')} />
                     </label>
                   </div>
@@ -783,14 +798,14 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                   type="text"
                   value={text}
                   onChange={(e) => handleTextChange(e.target.value)}
-                  placeholder="Type a message"
+                  placeholder="Message"
                   className="flex-1 px-4 py-2.5 rounded-full bg-white dark:bg-[#2a3942] text-sm text-[#111b21] dark:text-[#e9edef] placeholder-[#8696a0] focus:outline-none shadow-sm"
                 />
                 {text.trim() ? (
                   <button
                     type="submit"
                     aria-label="Send message"
-                    className="w-10 h-10 rounded-full bg-[#00a884] hover:bg-[#008069] text-white flex items-center justify-center shrink-0 shadow-sm transition"
+                    className="w-10 h-10 rounded-full dc-bg-primary text-white flex items-center justify-center shrink-0 shadow-md transition active:scale-90"
                   >
                     <Send className="w-4 h-4" />
                   </button>
@@ -799,7 +814,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                     type="button"
                     onClick={() => setRecording(true)}
                     aria-label="Record voice note"
-                    className="w-10 h-10 rounded-full bg-[#00a884] hover:bg-[#008069] text-white flex items-center justify-center shrink-0 shadow-sm transition"
+                    className="w-10 h-10 rounded-full dc-bg-primary text-white flex items-center justify-center shrink-0 shadow-md transition active:scale-90"
                   >
                     <Mic className="w-5 h-5" />
                   </button>

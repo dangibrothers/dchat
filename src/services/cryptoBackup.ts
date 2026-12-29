@@ -106,9 +106,90 @@ export function triggerDownload(filename: string, content: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+export type AutoBackupFrequency = 'off' | 'daily' | 'weekly';
+
+export interface AutoBackupConfig {
+  enabled: boolean;
+  frequency: AutoBackupFrequency;
+  email: string;
+  lastBackupAt: number;
+}
+
+export function getAutoBackupConfig(uid: string, defaultEmail: string): AutoBackupConfig {
+  try {
+    const raw = localStorage.getItem(`dchat_autobackup_${uid}`);
+    if (raw) return JSON.parse(raw) as AutoBackupConfig;
+  } catch {
+    // ignore
+  }
+  return {
+    enabled: false,
+    frequency: 'daily',
+    email: defaultEmail,
+    lastBackupAt: 0,
+  };
+}
+
+export function saveAutoBackupConfig(uid: string, cfg: AutoBackupConfig): void {
+  try {
+    localStorage.setItem(`dchat_autobackup_${uid}`, JSON.stringify(cfg));
+  } catch {
+    // ignore
+  }
+}
+
+export function isAutoBackupDue(cfg: AutoBackupConfig): boolean {
+  if (!cfg.enabled || cfg.frequency === 'off') return false;
+  const intervalMs = cfg.frequency === 'weekly' ? 7 * 24 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
+  return Date.now() - (cfg.lastBackupAt || 0) >= intervalMs;
+}
+
+export async function sendBackupEmailOtp(email: string): Promise<{ ok: boolean; message: string }> {
+  const user = auth.currentUser;
+  if (!user) return { ok: false, message: 'Please sign in first.' };
+  try {
+    const idToken = await user.getIdToken();
+    const res = await fetch('/api/send-otp', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({ email }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.ok && body.ok) return { ok: true, message: `Code sent to ${body.sentTo}` };
+    return { ok: false, message: body.error || 'Could not send code.' };
+  } catch {
+    return { ok: false, message: 'Could not send code.' };
+  }
+}
+
+export async function verifyBackupEmailOtp(email: string, code: string): Promise<{ ok: boolean; message: string }> {
+  const user = auth.currentUser;
+  if (!user) return { ok: false, message: 'Please sign in first.' };
+  try {
+    const idToken = await user.getIdToken();
+    const res = await fetch('/api/verify-otp', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({ email, code }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (res.ok && body.ok) return { ok: true, message: 'Email verified.' };
+    return { ok: false, message: body.error || 'Invalid code.' };
+  } catch {
+    return { ok: false, message: 'Could not verify code.' };
+  }
+}
+
 export async function trySendBackupToEmail(
   filename: string,
-  encryptedJson: string
+  encryptedJson: string,
+  toEmail?: string
 ): Promise<{ sent: boolean; message: string }> {
   const user = auth.currentUser;
   if (!user) return { sent: false, message: 'Please sign in first.' };
@@ -121,23 +202,15 @@ export async function trySendBackupToEmail(
         'Content-Type': 'application/json',
         Authorization: `Bearer ${idToken}`,
       },
-      body: JSON.stringify({ filename, encryptedJson }),
+      body: JSON.stringify({ filename, encryptedJson, toEmail }),
     });
     const body = await res.json().catch(() => ({}));
     if (res.ok && body.ok) {
-      return { sent: true, message: `Encrypted backup emailed to ${body.sentTo}.` };
+      return { sent: true, message: `Sent to ${body.sentTo}.` };
     }
-    return {
-      sent: false,
-      message:
-        body.error ||
-        'Backup file downloaded locally. Configure SMTP_USER/SMTP_PASS to auto-email directly.',
-    };
+    return { sent: false, message: 'Saved on device.' };
   } catch {
-    return {
-      sent: false,
-      message: 'Backup file downloaded locally. Email delivery server was unreachable.',
-    };
+    return { sent: false, message: 'Saved on device.' };
   }
 }
 

@@ -1,6 +1,7 @@
 import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import nodemailer from 'nodemailer';
 
@@ -22,6 +23,7 @@ if (!firebaseApiKey && fs.existsSync(firebaseConfigPath)) {
   }
 }
 
+// SMTP credentials MUST be provided via environment variables (never hardcoded in source)
 const SMTP_USER = process.env.SMTP_USER || '';
 const SMTP_PASS = process.env.SMTP_PASS || '';
 const SMTP_HOST = process.env.SMTP_HOST || 'smtp.gmail.com';
@@ -31,21 +33,35 @@ const SMTP_FROM_NAME = process.env.SMTP_FROM_NAME || 'Dchat';
 
 const smtpConfigured = Boolean(SMTP_USER && SMTP_PASS);
 
+// In-memory short-lived OTP store for backup email verification (keyed by `${uid}:${email}`)
+const pendingOtps = new Map();
+
 const app = express();
 app.use(express.json({ limit: '15mb' }));
 
-// Security headers
 app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   next();
 });
 
+function isValidEmailAddress(val) {
+  return typeof val === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val.trim()) && val.length <= 160;
+}
+
+function createTransporter() {
+  return nodemailer.createTransport({
+    host: SMTP_HOST,
+    port: SMTP_PORT,
+    secure: SMTP_SECURE,
+    auth: { user: SMTP_USER, pass: SMTP_PASS },
+  });
+}
+
 async function verifyFirebaseIdToken(req) {
   const authHeader = req.headers.authorization || '';
   const match = authHeader.match(/^Bearer\s+(.+)$/i);
-  if (!match) return null;
-  if (!firebaseApiKey) return null;
+  if (!match || !firebaseApiKey) return null;
 
   try {
     const resp = await fetch(
@@ -67,28 +83,97 @@ async function verifyFirebaseIdToken(req) {
 }
 
 app.get('/api/health', (_req, res) => {
-  res.json({
-    ok: true,
-    app: 'Dchat',
-    smtpConfigured,
-  });
+  res.json({ ok: true, app: 'Dchat', smtpConfigured });
 });
 
-// Send encrypted backup JSON file to the authenticated user's own registered email
+// Send 6-digit OTP to verify a user-selected backup email
+app.post('/api/send-otp', async (req, res) => {
+  const caller = await verifyFirebaseIdToken(req);
+  if (!caller) {
+    return res.status(401).json({ error: 'Please sign in again.' });
+  }
+  const targetEmail = String(req.body?.email || '').trim().toLowerCase();
+  if (!isValidEmailAddress(targetEmail)) {
+    return res.status(400).json({ error: 'Enter a valid email address.' });
+  }
+  if (!smtpConfigured) {
+    return res.status(503).json({
+      error: 'Email service not configured on server yet.',
+      smtpConfigured: false,
+    });
+  }
+
+  const code = String(crypto.randomInt(100000, 999999));
+  const key = `${caller.uid}:${targetEmail}`;
+  pendingOtps.set(key, { code, expiresAt: Date.now() + 10 * 60 * 1000, attempts: 0 });
+
+  try {
+    const transporter = createTransporter();
+    await transporter.sendMail({
+      from: `"${SMTP_FROM_NAME}" <${SMTP_USER}>`,
+      to: targetEmail,
+      subject: `Dchat Verification Code: ${code}`,
+      text: `Your Dchat verification code is ${code}. It expires in 10 minutes.`,
+      html: `
+        <div style="font-family:Inter,Arial,sans-serif;max-width:420px;margin:auto;padding:24px;border-radius:16px;border:1px solid #e9edef">
+          <h2 style="margin:0 0 8px;color:#008069">Dchat</h2>
+          <p style="margin:0 0 16px;color:#3b4a54;font-size:14px">Your verification code is:</p>
+          <div style="font-size:32px;font-weight:700;letter-spacing:6px;color:#111b21;background:#e7f8f3;padding:14px;border-radius:12px;text-align:center">${code}</div>
+          <p style="margin:16px 0 0;color:#667781;font-size:12px">Valid for 10 minutes · Dchat by Dangi Brothers</p>
+        </div>
+      `,
+    });
+    return res.json({ ok: true, sentTo: targetEmail });
+  } catch (err) {
+    console.error('SMTP OTP send error:', err?.message || err);
+    return res.status(500).json({ error: 'Could not send OTP email.' });
+  }
+});
+
+// Verify 6-digit OTP for a user-selected backup email
+app.post('/api/verify-otp', async (req, res) => {
+  const caller = await verifyFirebaseIdToken(req);
+  if (!caller) {
+    return res.status(401).json({ error: 'Please sign in again.' });
+  }
+  const targetEmail = String(req.body?.email || '').trim().toLowerCase();
+  const code = String(req.body?.code || '').trim();
+  const key = `${caller.uid}:${targetEmail}`;
+  const entry = pendingOtps.get(key);
+
+  if (!entry || entry.expiresAt < Date.now()) {
+    pendingOtps.delete(key);
+    return res.status(400).json({ error: 'Code expired. Send a new one.' });
+  }
+  if (entry.attempts >= 5) {
+    pendingOtps.delete(key);
+    return res.status(429).json({ error: 'Too many attempts. Send a new code.' });
+  }
+  entry.attempts += 1;
+
+  if (entry.code !== code) {
+    return res.status(400).json({ error: 'Incorrect code.' });
+  }
+  pendingOtps.delete(key);
+  return res.json({ ok: true, verifiedEmail: targetEmail });
+});
+
+// Send encrypted backup JSON file to the user's selected (or registered) email
 app.post('/api/send-backup-email', async (req, res) => {
   const caller = await verifyFirebaseIdToken(req);
   if (!caller) {
     return res.status(401).json({ error: 'Authentication required. Please sign in again.' });
   }
-
   if (!smtpConfigured) {
     return res.status(503).json({
-      error: 'Email SMTP is not configured on the server yet. Your encrypted backup file was downloaded locally.',
+      error: 'Backup saved locally.',
       smtpConfigured: false,
     });
   }
 
-  const { filename, encryptedJson } = req.body || {};
+  const { filename, encryptedJson, toEmail } = req.body || {};
+  const recipient = isValidEmailAddress(toEmail) ? toEmail.trim().toLowerCase() : caller.email;
+
   if (typeof encryptedJson !== 'string' || encryptedJson.length < 20 || encryptedJson.length > 12_000_000) {
     return res.status(400).json({ error: 'Invalid backup payload.' });
   }
@@ -99,26 +184,16 @@ app.post('/api/send-backup-email', async (req, res) => {
       : `dchat-backup-${new Date().toISOString().slice(0, 10)}.json`;
 
   try {
-    const transporter = nodemailer.createTransport({
-      host: SMTP_HOST,
-      port: SMTP_PORT,
-      secure: SMTP_SECURE,
-      auth: { user: SMTP_USER, pass: SMTP_PASS },
-    });
-
+    const transporter = createTransporter();
     await transporter.sendMail({
       from: `"${SMTP_FROM_NAME}" <${SMTP_USER}>`,
-      to: caller.email,
-      subject: `Dchat Encrypted Backup — ${new Date().toISOString().slice(0, 10)}`,
+      to: recipient,
+      subject: `Dchat Backup — ${new Date().toISOString().slice(0, 10)}`,
       text: [
-        'Attached is your password-protected, AES-256-GCM encrypted Dchat backup file.',
+        'Your Dchat chat backup is attached.',
         '',
-        'To restore your chats on any device:',
-        '1. Open Dchat and sign in to your account.',
-        '2. Go to Settings → Restore from Backup.',
-        '3. Select the attached .json file and enter your backup password.',
-        '',
-        'Keep your password safe — Dchat cannot recover or read this encrypted file.',
+        'Open Dchat → Settings → Restore Chats to restore it with your backup password.',
+        'Dchat by Dangi Brothers',
       ].join('\n'),
       attachments: [
         {
@@ -129,10 +204,10 @@ app.post('/api/send-backup-email', async (req, res) => {
       ],
     });
 
-    return res.json({ ok: true, sentTo: caller.email });
+    return res.json({ ok: true, sentTo: recipient });
   } catch (err) {
     console.error('SMTP backup send error:', err?.message || err);
-    return res.status(500).json({ error: 'Failed to send email via SMTP. Check server SMTP credentials.' });
+    return res.status(500).json({ error: 'Could not send backup email.' });
   }
 });
 
@@ -156,7 +231,7 @@ if (fs.existsSync(distDir)) {
   });
 } else {
   app.get('/', (_req, res) => {
-    res.status(200).send('Dchat API server is running. Run "npm run build" to serve the web app.');
+    res.status(200).send('Dchat server running.');
   });
 }
 
