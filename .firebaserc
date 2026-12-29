@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "reference-metric-xtpdm",
+    "production": "reference-metric-xtpdm"
+  }
+}

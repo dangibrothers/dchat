@@ -1,0 +1,11 @@
+{
+  "apiKey": "AIzaSyAvh_Ddbt7D9VE6UW0fc-fq0imglpk0u30",
+  "appId": "1:482123903521:web:080ac1ce5923961d326960",
+  "authDomain": "reference-metric-xtpdm.firebaseapp.com",
+  "messagingSenderId": "482123903521",
+  "projectId": "reference-metric-xtpdm",
+  "projectNumber": "482123903521",
+  "storageBucket": "reference-metric-xtpdm.firebasestorage.app",
+  "version": "2",
+  "firestoreDatabaseId": "dchat-db"
+}

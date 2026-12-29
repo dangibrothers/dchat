@@ -1,0 +1,212 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Minimal user profile for Dchat (no phone number, no public directory).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 60 },
+        "username": { "type": "string", "maxLength": 32, "pattern": "^[a-z0-9_]{3,32}$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "emailHash": { "type": "string", "maxLength": 64 },
+        "photoURL": { "type": "string", "maxLength": 200000 },
+        "about": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "integer" },
+        "updatedAt": { "type": "integer" }
+      },
+      "required": ["uid", "displayName", "username", "email", "emailHash"]
+    },
+    "UsernameLookup": {
+      "title": "UsernameLookup",
+      "description": "Exact-match @username lookup index. Listing is disallowed so users cannot enumerate accounts.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "username": { "type": "string", "maxLength": 32 },
+        "displayName": { "type": "string", "maxLength": 60 },
+        "photoURL": { "type": "string", "maxLength": 200000 }
+      },
+      "required": ["uid", "username", "displayName"]
+    },
+    "EmailLookup": {
+      "title": "EmailLookup",
+      "description": "Exact-match SHA-256 email hash lookup index. Listing is disallowed and plaintext emails are not exposed.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "username": { "type": "string", "maxLength": 32 },
+        "displayName": { "type": "string", "maxLength": 60 },
+        "photoURL": { "type": "string", "maxLength": 200000 }
+      },
+      "required": ["uid", "username", "displayName"]
+    },
+    "FriendRequest": {
+      "title": "FriendRequest",
+      "description": "Private friend request between two users before messaging, calling, or viewing Status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 260 },
+        "fromUid": { "type": "string", "maxLength": 128 },
+        "toUid": { "type": "string", "maxLength": 128 },
+        "fromName": { "type": "string", "maxLength": 60 },
+        "fromUsername": { "type": "string", "maxLength": 32 },
+        "fromPhoto": { "type": "string", "maxLength": 200000 },
+        "toName": { "type": "string", "maxLength": 60 },
+        "toUsername": { "type": "string", "maxLength": 32 },
+        "toPhoto": { "type": "string", "maxLength": 200000 },
+        "status": { "type": "string", "maxLength": 20 },
+        "createdAt": { "type": "integer" },
+        "updatedAt": { "type": "integer" }
+      },
+      "required": ["fromUid", "toUid", "status"]
+    },
+    "Friendship": {
+      "title": "Friendship",
+      "description": "Accepted or blocked friendship pair controlling access to messaging, calls, and Status.",
+      "type": "object",
+      "properties": {
+        "members": { "type": "array", "maxItems": 2 },
+        "status": { "type": "string", "maxLength": 20 },
+        "blockedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "integer" },
+        "updatedAt": { "type": "integer" }
+      },
+      "required": ["members", "status"]
+    },
+    "RelayEnvelope": {
+      "title": "RelayEnvelope",
+      "description": "Transient Burn-After-Delivery envelope deleted by the recipient immediately after saving to local IndexedDB.",
+      "type": "object",
+      "properties": {
+        "fromUid": { "type": "string", "maxLength": 128 },
+        "toUid": { "type": "string", "maxLength": 128 },
+        "chatId": { "type": "string", "maxLength": 260 },
+        "kind": { "type": "string", "maxLength": 32 },
+        "payload": { "type": "string", "maxLength": 900000 },
+        "createdAt": { "type": "integer" }
+      },
+      "required": ["fromUid", "toUid", "chatId", "kind", "payload", "createdAt"]
+    },
+    "Presence": {
+      "title": "Presence",
+      "description": "Online, lastSeen, and transient typing indicator visible to friends.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "online": { "type": "boolean" },
+        "lastSeen": { "type": "integer" },
+        "typingTo": { "type": "string", "maxLength": 260 },
+        "typingAt": { "type": "integer" }
+      },
+      "required": ["uid", "online", "lastSeen"]
+    },
+    "GroupChat": {
+      "title": "GroupChat",
+      "description": "Group chat metadata; message history still travels over Burn-After-Delivery relay and is stored locally.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 80 },
+        "photoURL": { "type": "string", "maxLength": 200000 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "members": { "type": "array", "maxItems": 50 },
+        "admins": { "type": "array", "maxItems": 20 },
+        "createdAt": { "type": "integer" }
+      },
+      "required": ["name", "createdBy", "members"]
+    },
+    "StatusStory": {
+      "title": "StatusStory",
+      "description": "Private 24-hour Status visible only to owner and accepted friends listed in allowedUids.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "ownerName": { "type": "string", "maxLength": 60 },
+        "ownerUsername": { "type": "string", "maxLength": 32 },
+        "ownerPhoto": { "type": "string", "maxLength": 200000 },
+        "type": { "type": "string", "maxLength": 16 },
+        "content": { "type": "string", "maxLength": 800000 },
+        "caption": { "type": "string", "maxLength": 300 },
+        "bgColor": { "type": "string", "maxLength": 32 },
+        "allowedUids": { "type": "array", "maxItems": 200 },
+        "viewers": { "type": "array", "maxItems": 200 },
+        "createdAt": { "type": "integer" },
+        "expiresAt": { "type": "integer" }
+      },
+      "required": ["ownerUid", "type", "content", "allowedUids", "createdAt", "expiresAt"]
+    },
+    "CallSignal": {
+      "title": "CallSignal",
+      "description": "Transient WebRTC signaling document deleted after call ends.",
+      "type": "object",
+      "properties": {
+        "fromUid": { "type": "string", "maxLength": 128 },
+        "fromName": { "type": "string", "maxLength": 60 },
+        "fromPhoto": { "type": "string", "maxLength": 200000 },
+        "toUid": { "type": "string", "maxLength": 128 },
+        "callType": { "type": "string", "maxLength": 16 },
+        "status": { "type": "string", "maxLength": 24 },
+        "offer": { "type": "string", "maxLength": 40000 },
+        "answer": { "type": "string", "maxLength": 40000 },
+        "createdAt": { "type": "integer" },
+        "updatedAt": { "type": "integer" }
+      },
+      "required": ["fromUid", "toUid", "callType", "status"]
+    },
+    "IceCandidate": {
+      "title": "IceCandidate",
+      "description": "Transient WebRTC ICE candidate exchanged during call setup.",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string", "maxLength": 128 },
+        "candidate": { "type": "string", "maxLength": 10000 },
+        "createdAt": { "type": "integer" }
+      },
+      "required": ["senderUid", "candidate"]
+    },
+    "GroupInvite": {
+      "title": "GroupInvite",
+      "description": "Consent-based pending/accepted/declined invite to join a group chat.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 260 },
+        "groupId": { "type": "string", "maxLength": 128 },
+        "groupName": { "type": "string", "maxLength": 80 },
+        "fromUid": { "type": "string", "maxLength": 128 },
+        "fromName": { "type": "string", "maxLength": 60 },
+        "toUid": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "maxLength": 16 },
+        "createdAt": { "type": "integer" }
+      },
+      "required": ["id", "groupId", "groupName", "fromUid", "fromName", "toUid", "status", "createdAt"]
+    },
+    "StatusViewer": {
+      "title": "StatusViewer",
+      "description": "Per-viewer receipt stored in statuses/{statusId}/viewers/{viewerUid}.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 60 },
+        "photoURL": { "type": "string", "maxLength": 200000 },
+        "viewedAt": { "type": "integer" }
+      },
+      "required": ["uid", "name", "viewedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": { "schema": "UserProfile", "description": "User minimal profile" },
+    "/usernames/{username}": { "schema": "UsernameLookup", "description": "Exact-match @username lookup" },
+    "/emailLookups/{emailHash}": { "schema": "EmailLookup", "description": "Exact-match SHA-256 email hash lookup" },
+    "/friendRequests/{requestId}": { "schema": "FriendRequest", "description": "Pending/accepted/rejected friend requests" },
+    "/friendships/{pairId}": { "schema": "Friendship", "description": "Accepted/blocked friendships" },
+    "/relayMessages/{messageId}": { "schema": "RelayEnvelope", "description": "Burn-after-delivery message & receipt relay" },
+    "/presence/{uid}": { "schema": "Presence", "description": "Online/last seen/typing presence" },
+    "/groups/{groupId}": { "schema": "GroupChat", "description": "Group chat metadata" },
+    "/groupInvites/{inviteId}": { "schema": "GroupInvite", "description": "Consent-based group chat invites" },
+    "/statuses/{statusId}": { "schema": "StatusStory", "description": "Private 24-hour status stories" },
+    "/statuses/{statusId}/viewers/{viewerUid}": { "schema": "StatusViewer", "description": "Per-viewer receipt subcollection" },
+    "/callSignals/{callId}": { "schema": "CallSignal", "description": "WebRTC call signaling" },
+    "/callSignals/{callId}/candidates/{candId}": { "schema": "IceCandidate", "description": "WebRTC ICE candidates" }
+  }
+}

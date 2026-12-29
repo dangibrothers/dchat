@@ -1,0 +1,607 @@
+rules_version = '2';
+
+// Assumed Data Model (Dchat — Privacy-First Burn-After-Delivery Messenger):
+// - users/{uid}: { uid, displayName, username, email, emailHash, photoURL, about, createdAt, updatedAt } (strictly owner-only, delete disabled to prevent emailHash cycling)
+// - usernames/{username}: { uid, username, displayName, photoURL } (exact-match get only; list denied; bound to users/{uid})
+// - emailLookups/{emailHash}: { uid, username, displayName, photoURL } (exact-match SHA-256 hash get only; list denied; bound to users/{uid}.emailHash)
+// - friendRequests/{requestId}: canonical pairId { id, fromUid, toUid, fromName, fromUsername, fromPhoto, toName, toUsername, toPhoto, status, createdAt, updatedAt }
+// - friendships/{pairId}: canonical pairId { members[2], status ('active'|'blocked'), blockedBy, createdAt, updatedAt }
+// - relayMessages/{messageId}: { fromUid, toUid, chatId, kind, payload, createdAt } (Burn-After-Delivery inbox; deleted by recipient)
+// - presence/{uid}: { uid, online, lastSeen, typingTo, typingAt } (exact get by self or active friend only; list denied)
+// - groups/{groupId}: { id, name, photoURL, createdBy, members[], admins[], createdAt } (created with creator alone; members join by accepting groupInvites)
+// - groupInvites/{inviteId}: `${groupId}_${toUid}` { id, groupId, groupName, fromUid, fromName, toUid, status, createdAt }
+// - statuses/{statusId}: { ownerUid, ownerName, ownerUsername, ownerPhoto, type, content, caption, bgColor, allowedUids[], viewers[], createdAt, expiresAt }
+// - statuses/{statusId}/viewers/{viewerUid}: { uid, name, photoURL, viewedAt } (prevents duplicate-UID DoS & 1MB overflow)
+// - callSignals/{callId}: { fromUid, fromName, fromPhoto, toUid, callType, status, offer, answer, createdAt, updatedAt }
+// - callSignals/{callId}/candidates/{candId}: { senderUid, candidate, createdAt }
+//
+// Access Matrix:
+// - users: owner get/create/update only; list & delete denied; email_verified required on create
+// - usernames / emailLookups: authenticated exact get; list denied; bound to owner users/{uid} (username/displayName/photoURL/emailHash)
+// - friendRequests: canonical pairId get (safe when missing) / participants list; sender creates pending (not blocked); recipient accepts/rejects; pending/rejected deletable
+// - friendships: canonical pairId get (safe when missing) / members list; recipient creates active from pending friendRequest or member blocks; blocker unblocks/deletes block
+// - relayMessages: recipient get/list/delete (burn); active-friend exact-pairId or same-group member creates; immutable
+// - presence: owner writes; self or active friend exact get; list denied
+// - groups & groupInvites: creator creates with self alone; admins invite active friends; invited user accepts to self-join; admins update (no forced adds); non-admin self-leave
+// - statuses & viewers subcollection: allowedUids get/list; owner creates (server-time anchored, <=24h TTL) & deletes; parent immutable; allowed friend writes own viewers/{uid}
+// - callSignals & candidates: strict role/state-machine transitions & exists()-guarded candidates
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    function hasRequired(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnly(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function unchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isStrLen(val, minL, maxL) {
+      return val is string && val.size() >= minL && val.size() <= maxL;
+    }
+
+    function isPosInt(val) {
+      return val is int && val >= 0;
+    }
+
+    function isNearServerTime(ms) {
+      return ms is int
+        && ms >= request.time.toMillis() - 300000
+        && ms <= request.time.toMillis() + 300000;
+    }
+
+    function isCanonicalPair(pairId, a, b) {
+      return (a < b && pairId == a + '_' + b) || (b < a && pairId == b + '_' + a);
+    }
+
+    function isPairParticipant(pairId) {
+      return pairId.split('_').size() == 2 && request.auth.uid in pairId.split('_');
+    }
+
+    function isActiveFriendPair(uidA, uidB) {
+      return (exists(/databases/$(database)/documents/friendships/$(uidA + '_' + uidB))
+          && get(/databases/$(database)/documents/friendships/$(uidA + '_' + uidB)).data.status == 'active')
+        || (exists(/databases/$(database)/documents/friendships/$(uidB + '_' + uidA))
+          && get(/databases/$(database)/documents/friendships/$(uidB + '_' + uidA)).data.status == 'active');
+    }
+
+    function isBlockedPair(uidA, uidB) {
+      return (exists(/databases/$(database)/documents/friendships/$(uidA + '_' + uidB))
+          && get(/databases/$(database)/documents/friendships/$(uidA + '_' + uidB)).data.status == 'blocked')
+        || (exists(/databases/$(database)/documents/friendships/$(uidB + '_' + uidA))
+          && get(/databases/$(database)/documents/friendships/$(uidB + '_' + uidA)).data.status == 'blocked');
+    }
+
+    function myUserExists() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function myUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isValidUser(data) {
+      return hasRequired(['uid', 'displayName', 'username', 'email', 'emailHash', 'createdAt', 'updatedAt'])
+        && hasOnly(['uid', 'displayName', 'username', 'email', 'emailHash', 'photoURL', 'about', 'createdAt', 'updatedAt'])
+        && isStrLen(data.uid, 1, 128)
+        && isStrLen(data.displayName, 1, 60)
+        && isStrLen(data.username, 3, 32)
+        && data.username.matches('^[a-z0-9_]{3,32}$')
+        && isStrLen(data.email, 3, 160)
+        && data.email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}$')
+        && isStrLen(data.emailHash, 64, 64)
+        && data.emailHash.matches('^[a-f0-9]{64}$')
+        && data.get('photoURL', '') is string && data.get('photoURL', '').size() <= 200000
+        && data.get('about', '') is string && data.get('about', '').size() <= 160
+        && isPosInt(data.createdAt)
+        && isPosInt(data.updatedAt);
+    }
+
+    function isValidLookup(data) {
+      return hasRequired(['uid', 'username', 'displayName'])
+        && hasOnly(['uid', 'username', 'displayName', 'photoURL'])
+        && isStrLen(data.uid, 1, 128)
+        && isStrLen(data.username, 3, 32)
+        && data.username.matches('^[a-z0-9_]{3,32}$')
+        && isStrLen(data.displayName, 1, 60)
+        && data.get('photoURL', '') is string && data.get('photoURL', '').size() <= 200000;
+    }
+
+    function isValidFriendRequest(data) {
+      return hasRequired(['id', 'fromUid', 'toUid', 'fromName', 'fromUsername', 'toName', 'toUsername', 'status', 'createdAt', 'updatedAt'])
+        && hasOnly(['id', 'fromUid', 'toUid', 'fromName', 'fromUsername', 'fromPhoto', 'toName', 'toUsername', 'toPhoto', 'status', 'createdAt', 'updatedAt'])
+        && isStrLen(data.id, 3, 260)
+        && isStrLen(data.fromUid, 1, 128)
+        && isStrLen(data.toUid, 1, 128)
+        && data.fromUid != data.toUid
+        && isCanonicalPair(data.id, data.fromUid, data.toUid)
+        && isStrLen(data.fromName, 1, 60)
+        && isStrLen(data.fromUsername, 3, 32) && data.fromUsername.matches('^[a-z0-9_]{3,32}$')
+        && data.get('fromPhoto', '') is string && data.get('fromPhoto', '').size() <= 200000
+        && isStrLen(data.toName, 1, 60)
+        && isStrLen(data.toUsername, 3, 32) && data.toUsername.matches('^[a-z0-9_]{3,32}$')
+        && data.get('toPhoto', '') is string && data.get('toPhoto', '').size() <= 200000
+        && data.status in ['pending', 'accepted', 'rejected']
+        && isPosInt(data.createdAt)
+        && isPosInt(data.updatedAt);
+    }
+
+    function isValidFriendship(data) {
+      return hasRequired(['members', 'status', 'createdAt', 'updatedAt'])
+        && hasOnly(['members', 'status', 'blockedBy', 'createdAt', 'updatedAt'])
+        && data.members is list
+        && data.members.size() == 2
+        && isStrLen(data.members[0], 1, 128)
+        && isStrLen(data.members[1], 1, 128)
+        && data.members[0] != data.members[1]
+        && data.status in ['active', 'blocked']
+        && data.get('blockedBy', '') is string && data.get('blockedBy', '').size() <= 128
+        && isPosInt(data.createdAt)
+        && isPosInt(data.updatedAt);
+    }
+
+    function isValidRelay(data) {
+      return hasRequired(['fromUid', 'toUid', 'chatId', 'kind', 'payload', 'createdAt'])
+        && hasOnly(['fromUid', 'toUid', 'chatId', 'kind', 'payload', 'createdAt'])
+        && isStrLen(data.fromUid, 1, 128)
+        && isStrLen(data.toUid, 1, 128)
+        && data.fromUid != data.toUid
+        && isStrLen(data.chatId, 1, 260)
+        && data.kind in ['message', 'receipt', 'edit', 'delete', 'reaction', 'group_sync']
+        && isStrLen(data.payload, 1, 900000)
+        && isPosInt(data.createdAt);
+    }
+
+    function isValidPresence(data) {
+      return hasRequired(['uid', 'online', 'lastSeen'])
+        && hasOnly(['uid', 'online', 'lastSeen', 'typingTo', 'typingAt'])
+        && isStrLen(data.uid, 1, 128)
+        && data.online is bool
+        && isPosInt(data.lastSeen)
+        && data.get('typingTo', '') is string && data.get('typingTo', '').size() <= 260
+        && isPosInt(data.get('typingAt', 0));
+    }
+
+    function isValidGroup(data) {
+      return hasRequired(['id', 'name', 'createdBy', 'members', 'admins', 'createdAt'])
+        && hasOnly(['id', 'name', 'photoURL', 'createdBy', 'members', 'admins', 'createdAt'])
+        && isStrLen(data.id, 1, 128)
+        && isStrLen(data.name, 1, 80)
+        && data.get('photoURL', '') is string && data.get('photoURL', '').size() <= 200000
+        && isStrLen(data.createdBy, 1, 128)
+        && data.members is list && data.members.size() >= 1 && data.members.size() <= 50
+        && data.members.toSet().size() == data.members.size()
+        && data.admins is list && data.admins.size() >= 1 && data.admins.size() <= 20
+        && data.admins.toSet().size() == data.admins.size()
+        && data.members.hasAll(data.admins)
+        && isPosInt(data.createdAt);
+    }
+
+    function isValidGroupInvite(data) {
+      return hasRequired(['id', 'groupId', 'groupName', 'fromUid', 'fromName', 'toUid', 'status', 'createdAt'])
+        && hasOnly(['id', 'groupId', 'groupName', 'fromUid', 'fromName', 'toUid', 'status', 'createdAt'])
+        && isStrLen(data.id, 3, 260)
+        && isStrLen(data.groupId, 1, 128)
+        && isStrLen(data.groupName, 1, 80)
+        && isStrLen(data.fromUid, 1, 128)
+        && isStrLen(data.fromName, 1, 60)
+        && isStrLen(data.toUid, 1, 128)
+        && data.fromUid != data.toUid
+        && data.id == data.groupId + '_' + data.toUid
+        && data.status in ['pending', 'accepted', 'declined']
+        && isPosInt(data.createdAt);
+    }
+
+    function isValidStatus(data) {
+      return hasRequired(['ownerUid', 'ownerName', 'ownerUsername', 'type', 'content', 'allowedUids', 'viewers', 'createdAt', 'expiresAt'])
+        && hasOnly(['ownerUid', 'ownerName', 'ownerUsername', 'ownerPhoto', 'type', 'content', 'caption', 'bgColor', 'allowedUids', 'viewers', 'createdAt', 'expiresAt'])
+        && isStrLen(data.ownerUid, 1, 128)
+        && isStrLen(data.ownerName, 1, 60)
+        && isStrLen(data.ownerUsername, 3, 32) && data.ownerUsername.matches('^[a-z0-9_]{3,32}$')
+        && data.get('ownerPhoto', '') is string && data.get('ownerPhoto', '').size() <= 200000
+        && data.type in ['text', 'image', 'video']
+        && isStrLen(data.content, 1, 800000)
+        && data.get('caption', '') is string && data.get('caption', '').size() <= 300
+        && data.get('bgColor', '') is string && data.get('bgColor', '').size() <= 32
+        && data.allowedUids is list && data.allowedUids.size() >= 1 && data.allowedUids.size() <= 200
+        && data.allowedUids.toSet().size() == data.allowedUids.size()
+        && data.viewers is list && data.viewers.size() <= 200
+        && isNearServerTime(data.createdAt)
+        && isPosInt(data.expiresAt)
+        && data.expiresAt > data.createdAt
+        && data.expiresAt <= data.createdAt + 86400000;
+    }
+
+    function isValidStatusViewer(v) {
+      return hasRequired(['uid', 'name', 'viewedAt'])
+        && hasOnly(['uid', 'name', 'photoURL', 'viewedAt'])
+        && v.uid == request.auth.uid
+        && isStrLen(v.name, 1, 60)
+        && v.get('photoURL', '') is string && v.get('photoURL', '').size() <= 200000
+        && isNearServerTime(v.viewedAt);
+    }
+
+    function isValidCallSignal(data) {
+      return hasRequired(['fromUid', 'fromName', 'toUid', 'callType', 'status', 'createdAt', 'updatedAt'])
+        && hasOnly(['fromUid', 'fromName', 'fromPhoto', 'toUid', 'callType', 'status', 'offer', 'answer', 'createdAt', 'updatedAt'])
+        && isStrLen(data.fromUid, 1, 128)
+        && isStrLen(data.fromName, 1, 60)
+        && data.get('fromPhoto', '') is string && data.get('fromPhoto', '').size() <= 200000
+        && isStrLen(data.toUid, 1, 128)
+        && data.fromUid != data.toUid
+        && data.callType in ['audio', 'video']
+        && data.status in ['ringing', 'answered', 'rejected', 'ended', 'busy']
+        && data.get('offer', '') is string && data.get('offer', '').size() <= 40000
+        && data.get('answer', '') is string && data.get('answer', '').size() <= 40000
+        && isPosInt(data.createdAt)
+        && isPosInt(data.updatedAt);
+    }
+
+    function isValidCandidate(data) {
+      return hasRequired(['senderUid', 'candidate', 'createdAt'])
+        && hasOnly(['senderUid', 'candidate', 'createdAt'])
+        && isStrLen(data.senderUid, 1, 128)
+        && isStrLen(data.candidate, 1, 10000)
+        && isPosInt(data.createdAt);
+    }
+
+    // 1. User profiles: strictly owner-only; verified email + SHA-256 emailHash bound; delete blocked
+    match /users/{uid} {
+      allow get: if isOwner(uid);
+      allow list, delete: if false;
+      allow create: if isOwner(uid)
+        && isValidUser(request.resource.data)
+        && request.resource.data.uid == uid
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && request.resource.data.email == request.auth.token.email.lower()
+        && request.resource.data.emailHash == hashing.sha256(request.auth.token.email.lower().toUtf8()).toHexString().lower();
+      allow update: if isOwner(uid)
+        && isValidUser(request.resource.data)
+        && unchanged(['uid', 'email', 'emailHash', 'createdAt']);
+    }
+
+    // 2. Exact-match @username lookup (listing disabled; verified email required; bound strictly to owner's users/{uid})
+    match /usernames/{username} {
+      allow get: if isAuthenticated() && request.auth.token.email_verified == true;
+      allow list: if false;
+      allow create: if isAuthenticated()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.username == username
+        && myUserExists()
+        && myUserData().username == username
+        && myUserData().displayName == request.resource.data.displayName
+        && myUserData().get('photoURL', '') == request.resource.data.get('photoURL', '')
+        && isValidLookup(request.resource.data);
+      allow update: if isAuthenticated()
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.username == username
+        && myUserExists()
+        && myUserData().username == username
+        && myUserData().displayName == request.resource.data.displayName
+        && myUserData().get('photoURL', '') == request.resource.data.get('photoURL', '')
+        && isValidLookup(request.resource.data);
+      allow delete: if isAuthenticated() && resource.data.uid == request.auth.uid;
+    }
+
+    // 3. Exact-match SHA-256 email hash lookup (listing disabled; verified email required; bound to owner's verified emailHash + profile)
+    match /emailLookups/{emailHash} {
+      allow get: if isAuthenticated()
+        && request.auth.token.email_verified == true
+        && emailHash.matches('^[a-f0-9]{64}$');
+      allow list: if false;
+      allow create: if isAuthenticated()
+        && emailHash.matches('^[a-f0-9]{64}$')
+        && request.resource.data.uid == request.auth.uid
+        && myUserExists()
+        && myUserData().emailHash == emailHash
+        && myUserData().username == request.resource.data.username
+        && myUserData().displayName == request.resource.data.displayName
+        && myUserData().get('photoURL', '') == request.resource.data.get('photoURL', '')
+        && isValidLookup(request.resource.data);
+      allow update: if isAuthenticated()
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.uid == resource.data.uid
+        && myUserExists()
+        && myUserData().emailHash == emailHash
+        && myUserData().username == request.resource.data.username
+        && myUserData().displayName == request.resource.data.displayName
+        && myUserData().get('photoURL', '') == request.resource.data.get('photoURL', '')
+        && isValidLookup(request.resource.data);
+      allow delete: if isAuthenticated() && resource.data.uid == request.auth.uid;
+    }
+
+    // 4. Friend Requests (canonical pairId; safe missing-doc get; blocks & spoofing prevented)
+    match /friendRequests/{requestId} {
+      allow get: if isAuthenticated()
+        && ((resource == null && isPairParticipant(requestId))
+          || (resource != null && (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid)));
+      allow list: if isAuthenticated()
+        && (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid);
+      allow create: if isAuthenticated()
+        && request.resource.data.fromUid == request.auth.uid
+        && request.resource.data.id == requestId
+        && request.resource.data.status == 'pending'
+        && !isBlockedPair(request.resource.data.fromUid, request.resource.data.toUid)
+        && !isActiveFriendPair(request.resource.data.fromUid, request.resource.data.toUid)
+        && myUserExists()
+        && request.resource.data.fromName == myUserData().displayName
+        && request.resource.data.fromUsername == myUserData().username
+        && request.resource.data.get('fromPhoto', '') == myUserData().get('photoURL', '')
+        && isValidFriendRequest(request.resource.data);
+      allow update: if isAuthenticated()
+        && resource.data.toUid == request.auth.uid
+        && resource.data.status == 'pending'
+        && !isBlockedPair(resource.data.fromUid, resource.data.toUid)
+        && request.resource.data.status in ['accepted', 'rejected']
+        && (request.resource.data.status != 'accepted'
+          || (existsAfter(/databases/$(database)/documents/friendships/$(requestId))
+            && getAfter(/databases/$(database)/documents/friendships/$(requestId)).data.status == 'active'))
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && isValidFriendRequest(request.resource.data);
+      allow delete: if isAuthenticated()
+        && (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid)
+        && !isBlockedPair(resource.data.fromUid, resource.data.toUid)
+        && (resource.data.status != 'accepted'
+          || !existsAfter(/databases/$(database)/documents/friendships/$(requestId))
+          || getAfter(/databases/$(database)/documents/friendships/$(requestId)).data.status != 'active');
+    }
+
+    // 5. Friendships (canonical pairId; safe missing-doc get; active atomically paired with friendRequest; blocked cannot be erased by blocked user)
+    match /friendships/{pairId} {
+      allow get: if isAuthenticated()
+        && ((resource == null && isPairParticipant(pairId))
+          || (resource != null && request.auth.uid in resource.data.members));
+      allow list: if isAuthenticated() && request.auth.uid in resource.data.members;
+      allow create: if isAuthenticated()
+        && request.auth.uid in request.resource.data.members
+        && isValidFriendship(request.resource.data)
+        && isCanonicalPair(pairId, request.resource.data.members[0], request.resource.data.members[1])
+        && (
+          (request.resource.data.status == 'blocked'
+            && request.auth.token.email_verified == true
+            && request.resource.data.blockedBy == request.auth.uid)
+          || (request.resource.data.status == 'active'
+            && request.resource.data.get('blockedBy', '') == ''
+            && exists(/databases/$(database)/documents/friendRequests/$(pairId))
+            && get(/databases/$(database)/documents/friendRequests/$(pairId)).data.toUid == request.auth.uid
+            && get(/databases/$(database)/documents/friendRequests/$(pairId)).data.status == 'pending'
+            && get(/databases/$(database)/documents/friendRequests/$(pairId)).data.fromUid in request.resource.data.members
+            && get(/databases/$(database)/documents/friendRequests/$(pairId)).data.toUid in request.resource.data.members
+            && getAfter(/databases/$(database)/documents/friendRequests/$(pairId)).data.status == 'accepted')
+        );
+      allow update: if isAuthenticated()
+        && request.auth.uid in resource.data.members
+        && isValidFriendship(request.resource.data)
+        && unchanged(['members', 'createdAt'])
+        && (
+          (resource.data.status == 'active'
+            && request.resource.data.status == 'blocked'
+            && request.resource.data.blockedBy == request.auth.uid)
+          || (resource.data.status == 'blocked'
+            && resource.data.get('blockedBy', '') == request.auth.uid
+            && request.resource.data.status == 'active'
+            && request.resource.data.get('blockedBy', '') == ''
+            && exists(/databases/$(database)/documents/friendRequests/$(pairId))
+            && get(/databases/$(database)/documents/friendRequests/$(pairId)).data.status == 'accepted'
+            && get(/databases/$(database)/documents/friendRequests/$(pairId)).data.fromUid in resource.data.members
+            && get(/databases/$(database)/documents/friendRequests/$(pairId)).data.toUid in resource.data.members)
+        );
+      allow delete: if isAuthenticated()
+        && request.auth.uid in resource.data.members
+        && (resource.data.status == 'active' || resource.data.get('blockedBy', '') == request.auth.uid);
+    }
+
+    // 6. Burn-After-Delivery Relay Inbox (active friend exact pairId OR consenting non-blocked same-group member)
+    match /relayMessages/{messageId} {
+      allow get, list: if isAuthenticated() && resource.data.toUid == request.auth.uid;
+      allow create: if isAuthenticated()
+        && request.resource.data.fromUid == request.auth.uid
+        && isValidRelay(request.resource.data)
+        && (
+          (request.resource.data.kind != 'group_sync'
+            && isActiveFriendPair(request.auth.uid, request.resource.data.toUid)
+            && isCanonicalPair(request.resource.data.chatId, request.auth.uid, request.resource.data.toUid))
+          || (exists(/databases/$(database)/documents/groups/$(request.resource.data.chatId))
+            && !isBlockedPair(request.auth.uid, request.resource.data.toUid)
+            && request.auth.uid in get(/databases/$(database)/documents/groups/$(request.resource.data.chatId)).data.members
+            && request.resource.data.toUid in get(/databases/$(database)/documents/groups/$(request.resource.data.chatId)).data.members
+            && (request.resource.data.kind != 'group_sync'
+              || request.auth.uid in get(/databases/$(database)/documents/groups/$(request.resource.data.chatId)).data.admins))
+        );
+      allow update: if false;
+      allow delete: if isAuthenticated() && resource.data.toUid == request.auth.uid;
+    }
+
+    // 7. Presence & Typing Indicator (self or active friend only; list disabled; verified email writes)
+    match /presence/{uid} {
+      allow get: if isOwner(uid) || (isAuthenticated() && isActiveFriendPair(request.auth.uid, uid));
+      allow list: if false;
+      allow create, update: if isOwner(uid)
+        && request.auth.token.email_verified == true
+        && request.resource.data.uid == uid
+        && isValidPresence(request.resource.data);
+      allow delete: if isOwner(uid);
+    }
+
+    // 8. Group Chat Metadata (consent-based: creator alone on create; invited friend atomically consumes invite to join)
+    match /groups/{groupId} {
+      allow get, list: if isAuthenticated() && request.auth.uid in resource.data.members;
+      allow create: if isAuthenticated()
+        && request.auth.token.email_verified == true
+        && request.resource.data.id == groupId
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.members == [request.auth.uid]
+        && request.resource.data.admins == [request.auth.uid]
+        && isValidGroup(request.resource.data);
+      allow update: if isAuthenticated()
+        && isValidGroup(request.resource.data)
+        && unchanged(['id', 'createdBy', 'createdAt'])
+        && (
+          (request.auth.uid in resource.data.admins
+            && resource.data.members.hasAll(request.resource.data.members)
+            && resource.data.createdBy in request.resource.data.members
+            && resource.data.createdBy in request.resource.data.admins)
+          || (request.auth.uid in resource.data.members
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members'])
+            && resource.data.members.hasAll(request.resource.data.members)
+            && request.resource.data.members.size() == resource.data.members.size() - 1
+            && !(request.auth.uid in request.resource.data.members))
+          || (!(request.auth.uid in resource.data.members)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members'])
+            && request.resource.data.members.size() == resource.data.members.size() + 1
+            && request.resource.data.members.toSet() == resource.data.members.toSet().union([request.auth.uid].toSet())
+            && exists(/databases/$(database)/documents/groupInvites/$(groupId + '_' + request.auth.uid))
+            && get(/databases/$(database)/documents/groupInvites/$(groupId + '_' + request.auth.uid)).data.groupId == groupId
+            && get(/databases/$(database)/documents/groupInvites/$(groupId + '_' + request.auth.uid)).data.status == 'pending'
+            && get(/databases/$(database)/documents/groupInvites/$(groupId + '_' + request.auth.uid)).data.toUid == request.auth.uid
+            && !isBlockedPair(get(/databases/$(database)/documents/groupInvites/$(groupId + '_' + request.auth.uid)).data.fromUid, request.auth.uid)
+            && !isBlockedPair(resource.data.createdBy, request.auth.uid)
+            && getAfter(/databases/$(database)/documents/groupInvites/$(groupId + '_' + request.auth.uid)).data.status == 'accepted')
+        );
+      allow delete: if isAuthenticated() && resource.data.createdBy == request.auth.uid;
+    }
+
+    // 8b. Group Invites (admin invites non-member active friend; metadata bound; recipient accepts/declines)
+    match /groupInvites/{inviteId} {
+      allow get, list: if isAuthenticated()
+        && (resource.data.toUid == request.auth.uid || resource.data.fromUid == request.auth.uid);
+      allow create: if isAuthenticated()
+        && request.resource.data.fromUid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && isValidGroupInvite(request.resource.data)
+        && request.resource.data.id == inviteId
+        && exists(/databases/$(database)/documents/groups/$(request.resource.data.groupId))
+        && request.auth.uid in get(/databases/$(database)/documents/groups/$(request.resource.data.groupId)).data.admins
+        && request.resource.data.groupName == get(/databases/$(database)/documents/groups/$(request.resource.data.groupId)).data.name
+        && !(request.resource.data.toUid in get(/databases/$(database)/documents/groups/$(request.resource.data.groupId)).data.members)
+        && isActiveFriendPair(request.auth.uid, request.resource.data.toUid)
+        && myUserExists()
+        && request.resource.data.fromName == myUserData().displayName;
+      allow update: if isAuthenticated()
+        && resource.data.toUid == request.auth.uid
+        && resource.data.status == 'pending'
+        && request.resource.data.status in ['accepted', 'declined']
+        && (request.resource.data.status == 'declined' || !isBlockedPair(resource.data.fromUid, resource.data.toUid))
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && isValidGroupInvite(request.resource.data);
+      allow delete: if isAuthenticated()
+        && (resource.data.toUid == request.auth.uid
+          || resource.data.fromUid == request.auth.uid
+          || (exists(/databases/$(database)/documents/groups/$(resource.data.groupId))
+            && request.auth.uid in get(/databases/$(database)/documents/groups/$(resource.data.groupId)).data.admins));
+    }
+
+    // 9. Private 24-Hour Status Stories (server-time anchored <=24h TTL; immutable parent; viewers subcollection)
+    match /statuses/{statusId} {
+      allow get: if isAuthenticated()
+        && request.auth.uid in resource.data.allowedUids
+        && resource.data.expiresAt > request.time.toMillis();
+      allow list: if isAuthenticated()
+        && request.auth.uid in resource.data.allowedUids
+        && resource.data.expiresAt > request.time.toMillis() - 300000;
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.auth.uid in request.resource.data.allowedUids
+        && request.resource.data.viewers.size() == 0
+        && myUserExists()
+        && request.resource.data.ownerName == myUserData().displayName
+        && request.resource.data.ownerUsername == myUserData().username
+        && request.resource.data.get('ownerPhoto', '') == myUserData().get('photoURL', '')
+        && isValidStatus(request.resource.data);
+      allow update: if false;
+      allow delete: if isAuthenticated() && resource.data.ownerUid == request.auth.uid;
+
+      match /viewers/{viewerUid} {
+        allow get, list: if isAuthenticated()
+          && exists(/databases/$(database)/documents/statuses/$(statusId))
+          && (get(/databases/$(database)/documents/statuses/$(statusId)).data.ownerUid == request.auth.uid
+            || viewerUid == request.auth.uid);
+        allow create: if isAuthenticated()
+          && viewerUid == request.auth.uid
+          && exists(/databases/$(database)/documents/statuses/$(statusId))
+          && request.auth.uid in get(/databases/$(database)/documents/statuses/$(statusId)).data.allowedUids
+          && request.auth.uid != get(/databases/$(database)/documents/statuses/$(statusId)).data.ownerUid
+          && get(/databases/$(database)/documents/statuses/$(statusId)).data.expiresAt > request.time.toMillis()
+          && myUserExists()
+          && request.resource.data.name == myUserData().displayName
+          && request.resource.data.get('photoURL', '') == myUserData().get('photoURL', '')
+          && isValidStatusViewer(request.resource.data);
+        allow update: if false;
+        allow delete: if isAuthenticated()
+          && exists(/databases/$(database)/documents/statuses/$(statusId))
+          && get(/databases/$(database)/documents/statuses/$(statusId)).data.ownerUid == request.auth.uid;
+      }
+    }
+
+    // 10. WebRTC Call Signaling (strict caller/callee transitions & exists()-guarded active-call candidates)
+    match /callSignals/{callId} {
+      allow get, list: if isAuthenticated()
+        && (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid);
+      allow create: if isAuthenticated()
+        && request.resource.data.fromUid == request.auth.uid
+        && request.resource.data.status == 'ringing'
+        && request.resource.data.get('answer', '') == ''
+        && myUserExists()
+        && request.resource.data.fromName == myUserData().displayName
+        && request.resource.data.get('fromPhoto', '') == myUserData().get('photoURL', '')
+        && isValidCallSignal(request.resource.data)
+        && isActiveFriendPair(request.auth.uid, request.resource.data.toUid);
+      allow update: if isAuthenticated()
+        && resource.data.status in ['ringing', 'answered']
+        && isValidCallSignal(request.resource.data)
+        && unchanged(['fromUid', 'toUid', 'callType', 'createdAt'])
+        && (
+          (resource.data.fromUid == request.auth.uid
+            && unchanged(['answer', 'fromName', 'fromPhoto'])
+            && (resource.data.status == 'ringing' || unchanged(['offer']))
+            && request.resource.data.status in [resource.data.status, 'ended'])
+          || (resource.data.toUid == request.auth.uid
+            && unchanged(['offer', 'fromName', 'fromPhoto'])
+            && (
+              (resource.data.status == 'ringing'
+                && ((request.resource.data.status == 'answered' && request.resource.data.get('answer', '') != '')
+                  || (request.resource.data.status in ['rejected', 'busy', 'ended'] && unchanged(['answer']))))
+              || (resource.data.status == 'answered'
+                && request.resource.data.status == 'ended'
+                && unchanged(['answer']))
+            ))
+        );
+      allow delete: if isAuthenticated()
+        && (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid);
+
+      match /candidates/{candId} {
+        allow get, list, delete: if isAuthenticated()
+          && exists(/databases/$(database)/documents/callSignals/$(callId))
+          && (get(/databases/$(database)/documents/callSignals/$(callId)).data.fromUid == request.auth.uid
+            || get(/databases/$(database)/documents/callSignals/$(callId)).data.toUid == request.auth.uid);
+        allow create: if isAuthenticated()
+          && request.resource.data.senderUid == request.auth.uid
+          && isValidCandidate(request.resource.data)
+          && exists(/databases/$(database)/documents/callSignals/$(callId))
+          && get(/databases/$(database)/documents/callSignals/$(callId)).data.status in ['ringing', 'answered']
+          && (get(/databases/$(database)/documents/callSignals/$(callId)).data.fromUid == request.auth.uid
+            || get(/databases/$(database)/documents/callSignals/$(callId)).data.toUid == request.auth.uid);
+        allow update: if false;
+      }
+    }
+
+    // Default deny everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

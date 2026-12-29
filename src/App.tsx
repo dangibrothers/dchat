@@ -1,0 +1,1390 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
+import { doc, getDoc } from 'firebase/firestore';
+import {
+  Check,
+  CheckCheck,
+  CircleDashed,
+  Download,
+  MessageSquare,
+  Moon,
+  Phone,
+  Search,
+  Settings,
+  ShieldCheck,
+  Sun,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react';
+import { auth, db } from './firebase';
+import { localDb } from './services/localDb';
+import { usePwaInstall } from './hooks/usePwaInstall';
+import { playMessageNotification, playMessageSent } from './utils/sounds';
+import {
+  acceptGroupInvite,
+  blockUser,
+  burnRelayEnvelope,
+  createGroupChat,
+  declineGroupInvite,
+  deleteStatusStory,
+  getUserProfile,
+  markStatusViewed,
+  postStatusStory,
+  sendChatMessageViaRelay,
+  sendRelayEnvelope,
+  subscribeFriendships,
+  subscribeGroupInvites,
+  subscribeIncomingCalls,
+  subscribeIncomingRequests,
+  subscribeMyGroups,
+  subscribeOutgoingRequests,
+  subscribePresence,
+  subscribeRelayInbox,
+  subscribeStatuses,
+  unblockUser,
+  unfriendUser,
+  updatePresence,
+  type RelayEnvelope,
+} from './services/relayService';
+import type {
+  CallLogEntry,
+  CallSignal,
+  ChatMessage,
+  ChatThread,
+  Contact,
+  DisappearingTimer,
+  FriendRequest,
+  Friendship,
+  GroupChat,
+  GroupInvite,
+  MessageType,
+  PresenceInfo,
+  ReplyRef,
+  StatusStory,
+  TabKey,
+  UserProfile,
+} from './types';
+import { formatChatListTime, getPairId } from './utils/format';
+import { AuthScreen } from './components/AuthScreen';
+import { Avatar } from './components/Avatar';
+import { CallOverlay } from './components/CallOverlay';
+import { CallsTab } from './components/CallsTab';
+import { ChatWindow } from './components/ChatWindow';
+import { InstallModal } from './components/InstallModal';
+import {
+  FindFriendModal,
+  ForwardModal,
+  NewGroupModal,
+  SettingsModal,
+  ViewOnceModal,
+} from './components/Modals';
+import { StatusTab } from './components/StatusTab';
+
+export default function App() {
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    const saved = localStorage.getItem('dchat_theme');
+    if (saved) return saved === 'dark';
+    return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? true;
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', darkMode);
+    localStorage.setItem('dchat_theme', darkMode ? 'dark' : 'light');
+  }, [darkMode]);
+
+  const { isInstalled, isIos, showGuide, setShowGuide, promptInstall } = usePwaInstall();
+  const [installBannerDismissed, setInstallBannerDismissed] = useState(false);
+
+  // Auth & Profile
+  const [authReady, setAuthReady] = useState(false);
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [needsProfile, setNeedsProfile] = useState(false);
+
+  // Navigation — STRICTLY 3 tabs: chats, status, calls
+  const [activeTab, setActiveTab] = useState<TabKey>('chats');
+  const [chatFilter, setChatFilter] = useState('');
+
+  // Local-first state
+  const [threads, setThreads] = useState<ChatThread[]>([]);
+  const [activeChatId, setActiveChatId] = useState<string | null>(null);
+  const [activeMessages, setActiveMessages] = useState<ChatMessage[]>([]);
+  const [contacts, setContacts] = useState<Contact[]>([]);
+  const [calls, setCalls] = useState<CallLogEntry[]>([]);
+
+  // Live relay/social state
+  const [friendships, setFriendships] = useState<Friendship[]>([]);
+  const [incomingRequests, setIncomingRequests] = useState<FriendRequest[]>([]);
+  const [outgoingRequests, setOutgoingRequests] = useState<FriendRequest[]>([]);
+  const [groups, setGroups] = useState<GroupChat[]>([]);
+  const [groupInvites, setGroupInvites] = useState<GroupInvite[]>([]);
+  const [statuses, setStatuses] = useState<StatusStory[]>([]);
+  const [seenStatusIds, setSeenStatusIds] = useState<Set<string>>(new Set());
+  const [activePresence, setActivePresence] = useState<PresenceInfo | null>(null);
+
+  useEffect(() => {
+    if (!profile) {
+      setSeenStatusIds(new Set());
+      return;
+    }
+    try {
+      const raw = localStorage.getItem(`dchat_seen_statuses_${profile.uid}`);
+      setSeenStatusIds(new Set(raw ? (JSON.parse(raw) as string[]) : []));
+    } catch {
+      setSeenStatusIds(new Set());
+    }
+  }, [profile?.uid]);
+
+  // Call overlay
+  const [outgoingCall, setOutgoingCall] = useState<{
+    peer: Contact;
+    callType: 'audio' | 'video';
+  } | null>(null);
+  const [incomingCall, setIncomingCall] = useState<CallSignal | null>(null);
+
+  // Modals
+  const [findOpen, setFindOpen] = useState(false);
+  const [newGroupOpen, setNewGroupOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [forwardingMsg, setForwardingMsg] = useState<ChatMessage | null>(null);
+  const [viewOnceMsg, setViewOnceMsg] = useState<ChatMessage | null>(null);
+
+  // Refs for fresh closures inside snapshot callbacks
+  const activeChatIdRef = useRef<string | null>(null);
+  activeChatIdRef.current = activeChatId;
+  const profileRef = useRef<UserProfile | null>(null);
+  profileRef.current = profile;
+
+  const reloadLocalState = useCallback(async (uid: string) => {
+    const [localChats, localContacts, localCalls] = await Promise.all([
+      localDb.getChats(uid),
+      localDb.getContacts(uid),
+      localDb.getCalls(uid),
+    ]);
+    setThreads(localChats);
+    setContacts(localContacts);
+    setCalls(localCalls);
+    if (activeChatIdRef.current) {
+      setActiveMessages(await localDb.getMessages(uid, activeChatIdRef.current));
+    }
+  }, []);
+
+  // Auth listener
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (user) => {
+      setFirebaseUser(user);
+      if (!user) {
+        setProfile(null);
+        setNeedsProfile(false);
+        setThreads([]);
+        setActiveMessages([]);
+        setActiveChatId(null);
+        setContacts([]);
+        setCalls([]);
+        setAuthReady(true);
+        return;
+      }
+
+      if (!user.emailVerified) {
+        setProfile(null);
+        setNeedsProfile(true);
+        setAuthReady(true);
+        return;
+      }
+
+      try {
+        const p = await getUserProfile(user.uid);
+        if (p) {
+          setProfile(p);
+          setNeedsProfile(false);
+          await reloadLocalState(user.uid);
+        } else {
+          setProfile(null);
+          setNeedsProfile(true);
+        }
+      } catch {
+        setNeedsProfile(true);
+      } finally {
+        setAuthReady(true);
+      }
+    });
+    return () => unsub();
+  }, [reloadLocalState]);
+
+  // Presence lifecycle
+  useEffect(() => {
+    if (!profile) return;
+    updatePresence(profile.uid, true, '');
+    const onVis = () => updatePresence(profile.uid, !document.hidden, '');
+    const onUnload = () => updatePresence(profile.uid, false, '');
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('beforeunload', onUnload);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('beforeunload', onUnload);
+      updatePresence(profile.uid, false, '');
+    };
+  }, [profile]);
+
+  // Sync friendships -> local contacts
+  useEffect(() => {
+    if (!profile) return;
+    const unsub = subscribeFriendships(profile.uid, async (items) => {
+      setFriendships(items);
+      for (const f of items) {
+        const peerUid = f.members.find((id) => id !== profile.uid);
+        if (!peerUid) continue;
+        const existing = await localDb.getContacts(profile.uid);
+        let contact = existing.find((c) => c.uid === peerUid);
+        if (!contact) {
+          const reqSnap = await getDoc(doc(db, 'friendRequests', f.id)).catch(() => null);
+          if (reqSnap?.exists()) {
+            const rq = reqSnap.data() as FriendRequest;
+            const isPeerFrom = rq.fromUid === peerUid;
+            contact = {
+              uid: peerUid,
+              displayName: isPeerFrom ? rq.fromName : rq.toName,
+              username: isPeerFrom ? rq.fromUsername : rq.toUsername,
+              photoURL: (isPeerFrom ? rq.fromPhoto : rq.toPhoto) || '',
+              blocked: f.status === 'blocked',
+              addedAt: Date.now(),
+            };
+            await localDb.saveContact(profile.uid, contact);
+          }
+        } else if (contact.blocked !== (f.status === 'blocked')) {
+          contact = { ...contact, blocked: f.status === 'blocked' };
+          await localDb.saveContact(profile.uid, contact);
+        }
+        // Ensure a 1-on-1 chat thread slot exists locally
+        if (contact && f.status === 'active') {
+          const chatId = getPairId(profile.uid, peerUid);
+          const allChats = await localDb.getChats(profile.uid);
+          if (!allChats.some((t) => t.chatId === chatId)) {
+            await localDb.saveChat(profile.uid, {
+              chatId,
+              isGroup: false,
+              peerUid,
+              name: contact.displayName,
+              username: contact.username,
+              photoURL: contact.photoURL,
+              members: [profile.uid, peerUid],
+              lastMessageText: '',
+              lastMessageTime: contact.addedAt,
+              unreadCount: 0,
+              disappearingTimer: 0,
+            });
+          }
+        }
+      }
+      await reloadLocalState(profile.uid);
+    });
+    return () => unsub();
+  }, [profile, reloadLocalState]);
+
+  // Friend requests, groups, statuses, incoming calls
+  useEffect(() => {
+    if (!profile) return;
+    const unsubs = [
+      subscribeIncomingRequests(profile.uid, setIncomingRequests),
+      subscribeOutgoingRequests(profile.uid, setOutgoingRequests),
+      subscribeMyGroups(profile.uid, async (gs) => {
+        setGroups(gs);
+        const existing = await localDb.getChats(profile.uid);
+        for (const g of gs) {
+          if (!existing.some((t) => t.chatId === g.id)) {
+            await localDb.saveChat(profile.uid, {
+              chatId: g.id,
+              isGroup: true,
+              groupId: g.id,
+              name: g.name,
+              photoURL: g.photoURL || '',
+              members: g.members,
+              lastMessageText: 'Group created',
+              lastMessageTime: g.createdAt,
+              unreadCount: 0,
+              disappearingTimer: 0,
+            });
+          }
+        }
+        setThreads(await localDb.getChats(profile.uid));
+      }),
+      subscribeGroupInvites(profile.uid, setGroupInvites),
+      subscribeStatuses(profile.uid, setStatuses),
+      subscribeIncomingCalls(profile.uid, (list) => {
+        if (list.length > 0 && !outgoingCall) {
+          setIncomingCall(list[0]);
+        } else if (list.length === 0) {
+          setIncomingCall(null);
+        }
+      }),
+    ];
+    return () => unsubs.forEach((u) => u());
+  }, [profile, outgoingCall]);
+
+  // Burn-After-Delivery Relay Inbox Processor
+  useEffect(() => {
+    if (!profile) return;
+    const unsub = subscribeRelayInbox(profile.uid, async (env: RelayEnvelope) => {
+      const me = profileRef.current;
+      if (!me) return;
+
+      try {
+        const data = JSON.parse(env.payload);
+        if (!data || typeof data !== 'object') return;
+
+        if (env.kind === 'message') {
+          const msg = data as ChatMessage;
+          // Strictly verify envelope authenticity to prevent cross-thread spoofing
+          if (
+            typeof msg.id !== 'string' ||
+            msg.chatId !== env.chatId ||
+            msg.senderUid !== env.fromUid
+          ) {
+            return;
+          }
+          const prior = await localDb.getMessage(me.uid, msg.id);
+          if (prior) {
+            return;
+          }
+          const isOpen = activeChatIdRef.current === msg.chatId;
+          const incomingMsg: ChatMessage = {
+            ...msg,
+            status: isOpen ? 'seen' : 'delivered',
+          };
+          await localDb.saveMessage(me.uid, incomingMsg);
+
+          // Update or create thread
+          const allChats = await localDb.getChats(me.uid);
+          const existing = allChats.find((t) => t.chatId === msg.chatId);
+          const preview =
+            msg.type === 'text'
+              ? msg.text
+              : msg.viewOnce
+                ? 'View-once photo'
+                : msg.type === 'audio'
+                  ? 'Voice note'
+                  : msg.fileName || msg.type;
+          const nextThread: ChatThread = existing
+            ? {
+                ...existing,
+                lastMessageText: preview,
+                lastMessageType: msg.type,
+                lastMessageTime: msg.timestamp,
+                lastMessageSenderUid: msg.senderUid,
+                lastMessageStatus: isOpen ? 'seen' : 'delivered',
+                unreadCount: isOpen ? 0 : (existing.unreadCount || 0) + 1,
+              }
+            : {
+                chatId: msg.chatId,
+                isGroup: !msg.chatId.includes('_'),
+                peerUid: msg.senderUid,
+                name: msg.senderName,
+                photoURL: msg.senderPhoto || '',
+                members: [me.uid, msg.senderUid],
+                lastMessageText: preview,
+                lastMessageType: msg.type,
+                lastMessageTime: msg.timestamp,
+                lastMessageSenderUid: msg.senderUid,
+                lastMessageStatus: isOpen ? 'seen' : 'delivered',
+                unreadCount: isOpen ? 0 : 1,
+                disappearingTimer: 0,
+              };
+          await localDb.saveChat(me.uid, nextThread);
+
+          // Send delivery / seen receipt back to sender via relay
+          await sendRelayEnvelope(me.uid, env.fromUid, msg.chatId, 'receipt', {
+            messageId: msg.id,
+            status: isOpen ? 'seen' : 'delivered',
+          }).catch(() => {});
+
+          // Play incoming message notification sound + optional browser notification
+          playMessageNotification();
+          if (
+            document.hidden &&
+            typeof Notification !== 'undefined' &&
+            Notification.permission === 'granted'
+          ) {
+            try {
+              new Notification(msg.senderName || 'New message on Dchat', {
+                body: preview,
+                icon: '/icon-192.png',
+                tag: msg.chatId,
+              });
+            } catch {
+              // ignore notification constructor restriction on mobile Chrome
+            }
+          }
+
+          await reloadLocalState(me.uid);
+        } else if (env.kind === 'receipt') {
+          const { messageId, status } = data as { messageId: string; status: 'delivered' | 'seen' };
+          if (typeof messageId !== 'string' || (status !== 'delivered' && status !== 'seen')) return;
+          const target = await localDb.getMessage(me.uid, messageId);
+          if (target && target.chatId === env.chatId && target.senderUid === me.uid) {
+            const rank = { sending: 0, sent: 1, delivered: 2, seen: 3 };
+            if (rank[status] > rank[target.status]) {
+              await localDb.saveMessage(me.uid, { ...target, status });
+              const chats = await localDb.getChats(me.uid);
+              const th = chats.find((c) => c.chatId === target.chatId);
+              if (th && th.lastMessageTime === target.timestamp) {
+                await localDb.saveChat(me.uid, { ...th, lastMessageStatus: status });
+              }
+              await reloadLocalState(me.uid);
+            }
+          }
+        } else if (env.kind === 'edit') {
+          const { messageId, newText } = data as { messageId: string; newText: string };
+          if (typeof messageId !== 'string' || typeof newText !== 'string') return;
+          const target = await localDb.getMessage(me.uid, messageId);
+          if (target && target.chatId === env.chatId && target.senderUid === env.fromUid) {
+            await localDb.saveMessage(me.uid, { ...target, text: newText, edited: true });
+            await reloadLocalState(me.uid);
+          }
+        } else if (env.kind === 'delete') {
+          const { messageId } = data as { messageId: string };
+          if (typeof messageId !== 'string') return;
+          const target = await localDb.getMessage(me.uid, messageId);
+          if (target && target.chatId === env.chatId && target.senderUid === env.fromUid) {
+            await localDb.saveMessage(me.uid, {
+              ...target,
+              text: '',
+              mediaDataUrl: undefined,
+              deletedForEveryone: true,
+            });
+            await reloadLocalState(me.uid);
+          }
+        } else if (env.kind === 'reaction') {
+          const { messageId, uid, emoji } = data as {
+            messageId: string;
+            uid: string;
+            emoji: string;
+          };
+          if (typeof messageId !== 'string' || typeof emoji !== 'string') return;
+          const target = await localDb.getMessage(me.uid, messageId);
+          if (target && target.chatId === env.chatId && uid === env.fromUid) {
+            const next = { ...(target.reactions || {}) };
+            if (next[uid] === emoji) delete next[uid];
+            else next[uid] = emoji;
+            await localDb.saveMessage(me.uid, { ...target, reactions: next });
+            await reloadLocalState(me.uid);
+          }
+        } else if (env.kind === 'group_sync') {
+          const g = data as GroupChat;
+          if (g?.id) {
+            const gSnap = await getDoc(doc(db, 'groups', g.id)).catch(() => null);
+            if (gSnap?.exists()) {
+              const verified = gSnap.data() as GroupChat;
+              if (verified.members.includes(me.uid)) {
+                await localDb.saveChat(me.uid, {
+                  chatId: verified.id,
+                  isGroup: true,
+                  groupId: verified.id,
+                  name: verified.name,
+                  photoURL: verified.photoURL || '',
+                  members: verified.members,
+                  lastMessageText: 'Group created',
+                  lastMessageTime: verified.createdAt,
+                  unreadCount: 0,
+                  disappearingTimer: 0,
+                });
+                await reloadLocalState(me.uid);
+              }
+            }
+          }
+        }
+      } catch {
+        // Ignore malformed relay envelope and burn it in finally
+      } finally {
+        // BURN AFTER DELIVERY — immediately delete envelope from server
+        await burnRelayEnvelope(env.id);
+      }
+    });
+    return () => unsub();
+  }, [profile, reloadLocalState]);
+
+  // Periodic purge of disappearing messages
+  useEffect(() => {
+    if (!profile) return;
+    const t = window.setInterval(async () => {
+      const removed = await localDb.purgeExpiredMessages(profile.uid);
+      if (removed > 0) await reloadLocalState(profile.uid);
+    }, 10_000);
+    return () => clearInterval(t);
+  }, [profile, reloadLocalState]);
+
+  // Active chat presence subscription + mark unread messages as Seen
+  const activeThread = useMemo(
+    () => threads.find((t) => t.chatId === activeChatId) || null,
+    [threads, activeChatId]
+  );
+
+  useEffect(() => {
+    if (!profile || !activeChatId) {
+      setActiveMessages([]);
+      setActivePresence(null);
+      return;
+    }
+
+    let unsubPresence: (() => void) | null = null;
+    (async () => {
+      const msgs = await localDb.getMessages(profile.uid, activeChatId);
+      setActiveMessages(msgs);
+
+      // Clear unread badge
+      const allChats = await localDb.getChats(profile.uid);
+      const th = allChats.find((t) => t.chatId === activeChatId);
+      if (th && th.unreadCount > 0) {
+        await localDb.saveChat(profile.uid, { ...th, unreadCount: 0 });
+        setThreads(await localDb.getChats(profile.uid));
+      }
+
+      // Send blue-tick seen receipts for unseen incoming messages
+      for (const m of msgs) {
+        if (m.senderUid !== profile.uid && m.status !== 'seen') {
+          await localDb.saveMessage(profile.uid, { ...m, status: 'seen' });
+          await sendRelayEnvelope(profile.uid, m.senderUid, activeChatId, 'receipt', {
+            messageId: m.id,
+            status: 'seen',
+          }).catch(() => {});
+        }
+      }
+    })();
+
+    if (activeThread && !activeThread.isGroup && activeThread.peerUid) {
+      unsubPresence = subscribePresence(activeThread.peerUid, setActivePresence);
+    }
+
+    return () => unsubPresence?.();
+  }, [profile, activeChatId, activeThread?.peerUid, activeThread?.isGroup]);
+
+  // Actions
+  const openChatWithFriend = async (friend: Contact) => {
+    if (!profile) return;
+    const chatId = getPairId(profile.uid, friend.uid);
+    const existing = threads.find((t) => t.chatId === chatId);
+    if (!existing) {
+      const newThread: ChatThread = {
+        chatId,
+        isGroup: false,
+        peerUid: friend.uid,
+        name: friend.displayName,
+        username: friend.username,
+        photoURL: friend.photoURL,
+        members: [profile.uid, friend.uid],
+        lastMessageText: '',
+        lastMessageTime: Date.now(),
+        unreadCount: 0,
+        disappearingTimer: 0,
+      };
+      await localDb.saveChat(profile.uid, newThread);
+      setThreads(await localDb.getChats(profile.uid));
+    }
+    setActiveTab('chats');
+    setActiveChatId(chatId);
+  };
+
+  const getRecipients = (thread: ChatThread): string[] => {
+    if (!profile) return [];
+    if (thread.isGroup) {
+      const grp = groups.find((g) => g.id === thread.groupId || g.id === thread.chatId);
+      const mems = grp?.members || thread.members || [];
+      return mems.filter((id) => id !== profile.uid);
+    }
+    return thread.peerUid ? [thread.peerUid] : [];
+  };
+
+  const handleSendMessage = async (
+    targetThread: ChatThread,
+    input: {
+      type: MessageType;
+      text: string;
+      mediaDataUrl?: string;
+      fileName?: string;
+      fileSize?: number;
+      mimeType?: string;
+      durationSec?: number;
+      waveform?: number[];
+      replyTo?: ReplyRef;
+      viewOnce?: boolean;
+      forwarded?: boolean;
+    }
+  ) => {
+    if (!profile) return;
+    const now = Date.now();
+    const expiresAt =
+      targetThread.disappearingTimer > 0
+        ? now + targetThread.disappearingTimer * 1000
+        : undefined;
+
+    const msg: ChatMessage = {
+      id: `m_${now}_${Math.random().toString(36).slice(2, 8)}`,
+      chatId: targetThread.chatId,
+      senderUid: profile.uid,
+      senderName: profile.displayName,
+      senderPhoto: profile.photoURL || '',
+      type: input.type,
+      text: input.text,
+      mediaDataUrl: input.mediaDataUrl,
+      fileName: input.fileName,
+      fileSize: input.fileSize,
+      mimeType: input.mimeType,
+      durationSec: input.durationSec,
+      waveform: input.waveform,
+      replyTo: input.replyTo,
+      reactions: {},
+      forwarded: input.forwarded,
+      viewOnce: input.viewOnce,
+      status: 'sending',
+      timestamp: now,
+      expiresAt,
+    };
+
+    const preview =
+      msg.type === 'text'
+        ? msg.text
+        : msg.viewOnce
+          ? 'View-once photo'
+          : msg.type === 'audio'
+            ? 'Voice note'
+            : msg.fileName || msg.type;
+
+    await localDb.saveMessage(profile.uid, msg);
+    playMessageSent();
+    await localDb.saveChat(profile.uid, {
+      ...targetThread,
+      lastMessageText: preview,
+      lastMessageType: msg.type,
+      lastMessageTime: now,
+      lastMessageSenderUid: profile.uid,
+      lastMessageStatus: 'sending',
+    });
+    await reloadLocalState(profile.uid);
+
+    try {
+      const recipients = getRecipients(targetThread);
+      await sendChatMessageViaRelay(profile, recipients, msg);
+      await localDb.saveMessage(profile.uid, { ...msg, status: 'sent' });
+      await localDb.saveChat(profile.uid, {
+        ...targetThread,
+        lastMessageText: preview,
+        lastMessageType: msg.type,
+        lastMessageTime: now,
+        lastMessageSenderUid: profile.uid,
+        lastMessageStatus: 'sent',
+      });
+      await reloadLocalState(profile.uid);
+    } catch (err) {
+      console.error('Send error:', err);
+    }
+  };
+
+  const handleEditMessage = async (msg: ChatMessage, newText: string) => {
+    if (!profile || !activeThread) return;
+    await localDb.saveMessage(profile.uid, { ...msg, text: newText, edited: true });
+    await reloadLocalState(profile.uid);
+    await Promise.all(
+      getRecipients(activeThread).map((toUid) =>
+        sendRelayEnvelope(profile.uid, toUid, activeThread.chatId, 'edit', {
+          messageId: msg.id,
+          newText,
+        })
+      )
+    );
+  };
+
+  const handleDeleteForEveryone = async (msg: ChatMessage) => {
+    if (!profile || !activeThread) return;
+    await localDb.saveMessage(profile.uid, {
+      ...msg,
+      text: '',
+      mediaDataUrl: undefined,
+      deletedForEveryone: true,
+    });
+    await reloadLocalState(profile.uid);
+    await Promise.all(
+      getRecipients(activeThread).map((toUid) =>
+        sendRelayEnvelope(profile.uid, toUid, activeThread.chatId, 'delete', {
+          messageId: msg.id,
+        })
+      )
+    );
+  };
+
+  const handleReact = async (msg: ChatMessage, emoji: string) => {
+    if (!profile || !activeThread) return;
+    const next = { ...(msg.reactions || {}) };
+    if (next[profile.uid] === emoji) delete next[profile.uid];
+    else next[profile.uid] = emoji;
+    await localDb.saveMessage(profile.uid, { ...msg, reactions: next });
+    await reloadLocalState(profile.uid);
+    await Promise.all(
+      getRecipients(activeThread).map((toUid) =>
+        sendRelayEnvelope(profile.uid, toUid, activeThread.chatId, 'reaction', {
+          messageId: msg.id,
+          uid: profile.uid,
+          emoji,
+        })
+      )
+    );
+  };
+
+  const handleOpenViewOnce = async (msg: ChatMessage) => {
+    if (!profile || msg.viewOnceOpened) return;
+    setViewOnceMsg(msg);
+  };
+
+  const handleCloseViewOnce = async () => {
+    if (profile && viewOnceMsg) {
+      // Shred payload after viewing once
+      await localDb.saveMessage(profile.uid, {
+        ...viewOnceMsg,
+        mediaDataUrl: undefined,
+        viewOnceOpened: true,
+      });
+      await reloadLocalState(profile.uid);
+    }
+    setViewOnceMsg(null);
+  };
+
+  const handleChangeTimer = async (timer: DisappearingTimer) => {
+    if (!profile || !activeThread) return;
+    await localDb.saveChat(profile.uid, { ...activeThread, disappearingTimer: timer });
+    await reloadLocalState(profile.uid);
+  };
+
+  const handleBlockToggle = async () => {
+    if (!profile || !activeThread?.peerUid) return;
+    const pairId = getPairId(profile.uid, activeThread.peerUid);
+    const f = friendships.find((x) => x.id === pairId);
+    if (f?.status === 'blocked') {
+      await unblockUser(profile.uid, activeThread.peerUid);
+    } else {
+      await blockUser(profile.uid, activeThread.peerUid);
+    }
+  };
+
+  const handleUnfriend = async () => {
+    if (!profile || !activeThread?.peerUid) return;
+    await unfriendUser(profile.uid, activeThread.peerUid);
+    await localDb.deleteContact(profile.uid, activeThread.peerUid);
+    await localDb.deleteChat(profile.uid, activeThread.chatId);
+    setActiveChatId(null);
+    await reloadLocalState(profile.uid);
+  };
+
+  const handlePostStatus = async (story: {
+    type: 'text' | 'image' | 'video';
+    content: string;
+    caption?: string;
+    bgColor?: string;
+  }) => {
+    if (!profile) return;
+    const friendUids = contacts.filter((c) => !c.blocked).map((c) => c.uid);
+    await postStatusStory(profile, friendUids, story);
+  };
+
+  const handleReplyToStatus = async (story: StatusStory, text: string) => {
+    if (!profile) return;
+    const friend = contacts.find((c) => c.uid === story.ownerUid) || {
+      uid: story.ownerUid,
+      displayName: story.ownerName,
+      username: story.ownerUsername,
+      photoURL: story.ownerPhoto,
+      addedAt: Date.now(),
+    };
+    const chatId = getPairId(profile.uid, friend.uid);
+    let target = threads.find((t) => t.chatId === chatId);
+    if (!target) {
+      target = {
+        chatId,
+        isGroup: false,
+        peerUid: friend.uid,
+        name: friend.displayName,
+        username: friend.username,
+        photoURL: friend.photoURL,
+        members: [profile.uid, friend.uid],
+        lastMessageText: '',
+        lastMessageTime: Date.now(),
+        unreadCount: 0,
+        disappearingTimer: 0,
+      };
+      await localDb.saveChat(profile.uid, target);
+    }
+    await handleSendMessage(target, {
+      type: 'text',
+      text,
+      replyTo: {
+        messageId: story.id,
+        senderName: story.ownerName,
+        textPreview: story.type === 'text' ? story.content.slice(0, 60) : `${story.type} status`,
+        type: 'text',
+      },
+    });
+    setActiveTab('chats');
+    setActiveChatId(chatId);
+  };
+
+  const handleCallEnded = async (log: CallLogEntry) => {
+    setOutgoingCall(null);
+    setIncomingCall(null);
+    if (!profile) return;
+    await localDb.saveCall(profile.uid, log);
+    setCalls(await localDb.getCalls(profile.uid));
+  };
+
+  const filteredThreads = useMemo(() => {
+    const q = chatFilter.trim().toLowerCase();
+    if (!q) return threads;
+    return threads.filter(
+      (t) =>
+        t.name.toLowerCase().includes(q) ||
+        (t.username && t.username.toLowerCase().includes(q)) ||
+        t.lastMessageText.toLowerCase().includes(q)
+    );
+  }, [threads, chatFilter]);
+
+  const activeIsBlocked = useMemo(() => {
+    if (!profile || !activeThread?.peerUid) return false;
+    const pairId = getPairId(profile.uid, activeThread.peerUid);
+    return friendships.some((f) => f.id === pairId && f.status === 'blocked');
+  }, [profile, activeThread, friendships]);
+
+  const visibleStatuses = useMemo(() => {
+    if (!profile) return [];
+    const allowed = new Set(contacts.filter((c) => !c.blocked).map((c) => c.uid));
+    allowed.add(profile.uid);
+    return statuses.filter((s) => allowed.has(s.ownerUid) && Array.isArray(s.viewers));
+  }, [statuses, contacts, profile]);
+
+  // Loading splash
+  if (!authReady) {
+    return (
+      <div className="h-full flex flex-col items-center justify-center bg-[#f0f2f5] dark:bg-[#0b141a]">
+        <div className="w-14 h-14 rounded-2xl bg-[#00a884] text-white flex items-center justify-center shadow-lg mb-3">
+          <ShieldCheck className="w-8 h-8" />
+        </div>
+        <h1 className="text-lg font-bold text-[#111b21] dark:text-[#e9edef]">Dchat</h1>
+        <p className="text-xs text-[#667781] dark:text-[#8696a0] mt-1">Loading private workspace…</p>
+      </div>
+    );
+  }
+
+  // Auth / Email Verification / Onboarding
+  if (!firebaseUser || !firebaseUser.emailVerified || needsProfile || !profile) {
+    return (
+      <>
+        <AuthScreen
+          firebaseUser={firebaseUser}
+          needsProfile={needsProfile}
+          isInstalled={isInstalled}
+          onInstallApp={promptInstall}
+          onProfileCompleted={async (p) => {
+            setProfile(p);
+            setNeedsProfile(false);
+            await reloadLocalState(p.uid);
+          }}
+        />
+        {showGuide && <InstallModal isIos={isIos} onClose={() => setShowGuide(false)} />}
+      </>
+    );
+  }
+
+  const totalUnread = threads.reduce((acc, t) => acc + (t.unreadCount || 0), 0);
+
+  return (
+    <div className="h-full w-full flex bg-[#f0f2f5] dark:bg-[#0b141a] overflow-hidden">
+      {/* Left Sidebar (Full screen on mobile when no chat open) */}
+      <aside
+        className={`${
+          activeChatId ? 'hidden md:flex' : 'flex'
+        } flex-col w-full md:w-[360px] lg:w-[400px] shrink-0 bg-white dark:bg-[#111b21] border-r border-[#e9edef] dark:border-[#222d34] h-full`}
+      >
+        {/* Top App Bar */}
+        <header className="px-4 py-3 pt-safe bg-[#008069] md:bg-[#f0f2f5] dark:bg-[#202c33] text-white md:text-[#111b21] dark:text-[#e9edef] flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2.5">
+            <Avatar src={profile.photoURL} name={profile.displayName} size="sm" />
+            <div>
+              <h1 className="text-base font-bold leading-tight tracking-tight">Dchat</h1>
+              <p className="text-[10px] opacity-80 md:text-[#667781] dark:text-[#8696a0]">
+                @{profile.username}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-0.5">
+            {!isInstalled && (
+              <button
+                type="button"
+                onClick={promptInstall}
+                aria-label="Install Dchat App"
+                title="Install Dchat App"
+                className="p-2 rounded-full hover:bg-white/15 md:hover:bg-black/5 dark:hover:bg-white/10 transition text-white md:text-[#008069] dark:text-[#00a884]"
+              >
+                <Download className="w-5 h-5" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setFindOpen(true)}
+              aria-label="Find friend"
+              className="relative p-2 rounded-full hover:bg-white/15 md:hover:bg-black/5 dark:hover:bg-white/10 transition"
+            >
+              <UserPlus className="w-5 h-5" />
+              {incomingRequests.length > 0 && (
+                <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-[#00a884] text-white text-[10px] font-bold flex items-center justify-center">
+                  {incomingRequests.length}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setNewGroupOpen(true)}
+              aria-label="New group"
+              className="p-2 rounded-full hover:bg-white/15 md:hover:bg-black/5 dark:hover:bg-white/10 transition"
+            >
+              <Users className="w-5 h-5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setDarkMode((d) => !d)}
+              aria-label="Toggle theme"
+              className="p-2 rounded-full hover:bg-white/15 md:hover:bg-black/5 dark:hover:bg-white/10 transition"
+            >
+              {darkMode ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              aria-label="Settings"
+              className="p-2 rounded-full hover:bg-white/15 md:hover:bg-black/5 dark:hover:bg-white/10 transition"
+            >
+              <Settings className="w-5 h-5" />
+            </button>
+          </div>
+        </header>
+
+        {/* Compact Phone Install Banner (hidden once installed or dismissed) */}
+        {!isInstalled && !installBannerDismissed && (
+          <div className="px-3 py-2 bg-[#e7f8f3] dark:bg-[#025144]/40 border-b border-[#00a884]/20 flex items-center gap-2.5 shrink-0">
+            <img src="/icon-192.png" alt="Dchat" className="w-7 h-7 rounded-lg shrink-0" />
+            <div className="flex-1 min-w-0">
+              <p className="text-xs font-semibold text-[#111b21] dark:text-[#e9edef] truncate">
+                Install Dchat on your phone
+              </p>
+              <p className="text-[10px] text-[#54656f] dark:text-[#a6e7d8] truncate">
+                Fullscreen app · Faster &amp; ready anytime
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={promptInstall}
+              className="px-3 py-1 rounded-full bg-[#00a884] hover:bg-[#008069] text-white text-[11px] font-semibold shrink-0 transition"
+            >
+              Install
+            </button>
+            <button
+              type="button"
+              onClick={() => setInstallBannerDismissed(true)}
+              aria-label="Dismiss install banner"
+              className="p-1 text-[#667781] dark:text-[#a6e7d8] hover:opacity-75"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* Tab Content */}
+        <div className="flex-1 overflow-hidden flex flex-col">
+          {activeTab === 'chats' && (
+            <>
+              <div className="px-3 py-2 border-b border-[#e9edef] dark:border-[#222d34]">
+                <div className="relative">
+                  <Search className="w-4 h-4 text-[#8696a0] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={chatFilter}
+                    onChange={(e) => setChatFilter(e.target.value)}
+                    placeholder="Filter local chats…"
+                    className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] placeholder-[#8696a0] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {groupInvites.length > 0 && (
+                <div className="px-3 py-2 space-y-2 border-b border-[#e9edef] dark:border-[#222d34] bg-[#e7f8f3] dark:bg-[#025144]/25">
+                  {groupInvites.map((inv) => (
+                    <div key={inv.id} className="flex items-center justify-between gap-2 text-xs">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-[#111b21] dark:text-[#e9edef] truncate">
+                          Group invite: {inv.groupName}
+                        </p>
+                        <p className="text-[#54656f] dark:text-[#aebac1] truncate">
+                          From {inv.fromName}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => acceptGroupInvite(inv, profile.uid)}
+                          className="px-2.5 py-1 rounded-lg bg-[#00a884] hover:bg-[#008069] text-white font-semibold"
+                        >
+                          Join
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => declineGroupInvite(inv.id)}
+                          className="px-2.5 py-1 rounded-lg bg-white dark:bg-[#202c33] text-[#54656f] dark:text-[#e9edef] font-medium"
+                        >
+                          Decline
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex-1 overflow-y-auto divide-y divide-[#e9edef]/60 dark:divide-[#222d34]/60">
+                {filteredThreads.length === 0 ? (
+                  <div className="h-full flex flex-col items-center justify-center p-8 text-center">
+                    <div className="w-16 h-16 rounded-full bg-[#00a884]/15 text-[#00a884] flex items-center justify-center mb-4">
+                      <MessageSquare className="w-7 h-7" />
+                    </div>
+                    <p className="text-sm font-semibold text-[#111b21] dark:text-[#e9edef]">
+                      No chats yet
+                    </p>
+                    <p className="text-xs text-[#667781] dark:text-[#8696a0] mt-1 max-w-xs">
+                      Add friends privately using their exact @username or exact email ID.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setFindOpen(true)}
+                      className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#00a884] hover:bg-[#008069] text-white text-xs font-semibold transition"
+                    >
+                      <UserPlus className="w-4 h-4" />
+                      Find a Friend
+                    </button>
+                  </div>
+                ) : (
+                  filteredThreads.map((t) => {
+                    const selected = t.chatId === activeChatId;
+                    return (
+                      <button
+                        key={t.chatId}
+                        type="button"
+                        onClick={() => setActiveChatId(t.chatId)}
+                        className={`w-full px-4 py-3 flex items-center gap-3 text-left transition ${
+                          selected
+                            ? 'bg-[#f0f2f5] dark:bg-[#2a3942]'
+                            : 'hover:bg-[#f5f6f6] dark:hover:bg-[#202c33]'
+                        }`}
+                      >
+                        <Avatar src={t.photoURL} name={t.name} size="md" />
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-sm font-semibold text-[#111b21] dark:text-[#e9edef] truncate">
+                              {t.name}
+                            </p>
+                            <span
+                              className={`text-[11px] shrink-0 tabular-nums ${
+                                t.unreadCount > 0
+                                  ? 'text-[#00a884] font-semibold'
+                                  : 'text-[#667781] dark:text-[#8696a0]'
+                              }`}
+                            >
+                              {formatChatListTime(t.lastMessageTime)}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 mt-0.5">
+                            <p className="text-xs text-[#667781] dark:text-[#8696a0] truncate flex items-center gap-1">
+                              {t.lastMessageSenderUid === profile.uid &&
+                                (t.lastMessageStatus === 'seen' ? (
+                                  <CheckCheck className="w-3.5 h-3.5 text-[#53bdeb] shrink-0" />
+                                ) : t.lastMessageStatus === 'delivered' ? (
+                                  <CheckCheck className="w-3.5 h-3.5 text-[#8696a0] shrink-0" />
+                                ) : (
+                                  <Check className="w-3.5 h-3.5 text-[#8696a0] shrink-0" />
+                                ))}
+                              <span className="truncate">
+                                {t.lastMessageText || (t.isGroup ? 'Group chat' : 'Tap to message')}
+                              </span>
+                            </p>
+                            {t.unreadCount > 0 && (
+                              <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#00a884] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                                {t.unreadCount}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </>
+          )}
+
+          {activeTab === 'status' && (
+            <StatusTab
+              me={profile}
+              friends={contacts}
+              statuses={visibleStatuses}
+              seenStatusIds={seenStatusIds}
+              onPostStatus={handlePostStatus}
+              onViewStatus={(s) => {
+                setSeenStatusIds((prev) => {
+                  const next = new Set(prev);
+                  next.add(s.id);
+                  try {
+                    localStorage.setItem(
+                      `dchat_seen_statuses_${profile.uid}`,
+                      JSON.stringify(Array.from(next).slice(-500))
+                    );
+                  } catch {
+                    // ignore storage quota errors
+                  }
+                  return next;
+                });
+                markStatusViewed(s.id, {
+                  uid: profile.uid,
+                  name: profile.displayName,
+                  photoURL: profile.photoURL || '',
+                  viewedAt: Date.now(),
+                });
+              }}
+              onDeleteStatus={deleteStatusStory}
+              onReplyToStatus={handleReplyToStatus}
+            />
+          )}
+
+          {activeTab === 'calls' && (
+            <CallsTab
+              calls={calls}
+              contacts={contacts}
+              onStartCall={(peer, callType) => setOutgoingCall({ peer, callType })}
+              onClearCalls={async () => {
+                await localDb.clearCalls(profile.uid);
+                setCalls([]);
+              }}
+            />
+          )}
+        </div>
+
+        {/* Bottom 3-Tab Navigation (ONLY Chats, Status, Calls) */}
+        <nav
+          aria-label="Primary"
+          className="grid grid-cols-3 bg-[#f0f2f5] dark:bg-[#202c33] border-t border-[#e9edef] dark:border-[#222d34] py-2 pb-safe shrink-0 no-select"
+        >
+          {(
+            [
+              { key: 'chats', label: 'Chats', icon: MessageSquare, badge: totalUnread },
+              {
+                key: 'status',
+                label: 'Status',
+                icon: CircleDashed,
+                badge: visibleStatuses.filter(
+                  (s) => s.ownerUid !== profile.uid && !seenStatusIds.has(s.id)
+                ).length,
+              },
+              { key: 'calls', label: 'Calls', icon: Phone, badge: 0 },
+            ] as const
+          ).map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => setActiveTab(item.key)}
+                className="flex flex-col items-center gap-0.5 relative"
+              >
+                <span
+                  className={`px-5 py-1 rounded-full transition relative ${
+                    active
+                      ? 'bg-[#00a884]/20 text-[#008069] dark:text-[#00a884]'
+                      : 'text-[#54656f] dark:text-[#8696a0]'
+                  }`}
+                >
+                  <Icon className="w-5 h-5" />
+                  {item.badge > 0 && (
+                    <span className="absolute -top-0.5 right-2 min-w-[16px] h-4 px-1 rounded-full bg-[#00a884] text-white text-[10px] font-bold flex items-center justify-center">
+                      {item.badge}
+                    </span>
+                  )}
+                </span>
+                <span
+                  className={`text-[11px] font-semibold ${
+                    active
+                      ? 'text-[#111b21] dark:text-[#e9edef]'
+                      : 'text-[#54656f] dark:text-[#8696a0]'
+                  }`}
+                >
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
+        </nav>
+      </aside>
+
+      {/* Right Main Pane */}
+      <main
+        className={`${
+          activeChatId ? 'flex' : 'hidden md:flex'
+        } flex-1 h-full overflow-hidden flex-col`}
+      >
+        {activeThread ? (
+          <ChatWindow
+            me={profile}
+            thread={activeThread}
+            messages={activeMessages}
+            presence={activePresence}
+            isBlocked={activeIsBlocked}
+            onBack={() => setActiveChatId(null)}
+            onSendMessage={(input) => handleSendMessage(activeThread, input)}
+            onEditMessage={handleEditMessage}
+            onDeleteForEveryone={handleDeleteForEveryone}
+            onReact={handleReact}
+            onForwardOpen={setForwardingMsg}
+            onOpenViewOnce={handleOpenViewOnce}
+            onChangeTimer={handleChangeTimer}
+            onTyping={(typing) =>
+              updatePresence(profile.uid, true, typing ? activeThread.chatId : '')
+            }
+            onStartCall={(callType) => {
+              if (!activeThread.peerUid) return;
+              const peer = contacts.find((c) => c.uid === activeThread.peerUid) || {
+                uid: activeThread.peerUid,
+                displayName: activeThread.name,
+                username: activeThread.username || '',
+                photoURL: activeThread.photoURL,
+                addedAt: Date.now(),
+              };
+              setOutgoingCall({ peer, callType });
+            }}
+            onBlockToggle={handleBlockToggle}
+            onUnfriend={handleUnfriend}
+          />
+        ) : (
+          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center bg-[#f0f2f5] dark:bg-[#222e35] border-b-4 border-[#00a884]">
+            <div className="w-20 h-20 rounded-3xl bg-[#00a884]/15 text-[#00a884] flex items-center justify-center mb-5">
+              <ShieldCheck className="w-10 h-10" />
+            </div>
+            <h2 className="text-2xl font-bold text-[#111b21] dark:text-[#e9edef]">
+              Dchat Private Messenger
+            </h2>
+            <p className="text-sm text-[#667781] dark:text-[#8696a0] mt-2 max-w-md leading-relaxed">
+              No phone numbers. No public directories. Messages burn from the relay server after delivery and stay stored locally on your device.
+            </p>
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-2 text-xs text-[#54656f] dark:text-[#aebac1]">
+              <span className="px-3 py-1.5 rounded-full bg-white dark:bg-[#111b21] shadow-sm">
+                Exact @username &amp; Email lookup
+              </span>
+              <span className="px-3 py-1.5 rounded-full bg-white dark:bg-[#111b21] shadow-sm">
+                24h Friends-only Status
+              </span>
+              <span className="px-3 py-1.5 rounded-full bg-white dark:bg-[#111b21] shadow-sm">
+                AES-256 Encrypted Backup
+              </span>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Modals */}
+      {findOpen && (
+        <FindFriendModal
+          me={profile}
+          incomingRequests={incomingRequests}
+          outgoingRequests={outgoingRequests}
+          friends={contacts}
+          onClose={() => setFindOpen(false)}
+          onStartChatWithFriend={openChatWithFriend}
+        />
+      )}
+
+      {newGroupOpen && (
+        <NewGroupModal
+          friends={contacts}
+          onClose={() => setNewGroupOpen(false)}
+          onCreate={async (name, memberUids) => {
+            const g = await createGroupChat(profile, name, memberUids);
+            await localDb.saveChat(profile.uid, {
+              chatId: g.id,
+              isGroup: true,
+              groupId: g.id,
+              name: g.name,
+              photoURL: '',
+              members: g.members,
+              lastMessageText: 'Group created',
+              lastMessageTime: g.createdAt,
+              unreadCount: 0,
+              disappearingTimer: 0,
+            });
+            await reloadLocalState(profile.uid);
+            setActiveTab('chats');
+            setActiveChatId(g.id);
+          }}
+        />
+      )}
+
+      {settingsOpen && (
+        <SettingsModal
+          me={profile}
+          darkMode={darkMode}
+          onToggleDark={() => setDarkMode((d) => !d)}
+          isInstalled={isInstalled}
+          onInstallApp={promptInstall}
+          onProfileUpdated={setProfile}
+          onRestored={() => reloadLocalState(profile.uid)}
+          onWipeLocal={async () => {
+            await localDb.wipeAll(profile.uid);
+            setActiveChatId(null);
+            await reloadLocalState(profile.uid);
+            setSettingsOpen(false);
+          }}
+          onSignOut={async () => {
+            await updatePresence(profile.uid, false, '');
+            await signOut(auth);
+            setSettingsOpen(false);
+          }}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
+
+      {showGuide && <InstallModal isIos={isIos} onClose={() => setShowGuide(false)} />}
+
+      {forwardingMsg && (
+        <ForwardModal
+          message={forwardingMsg}
+          threads={threads}
+          onClose={() => setForwardingMsg(null)}
+          onForward={(target, m) =>
+            handleSendMessage(target, {
+              type: m.type,
+              text: m.text,
+              mediaDataUrl: m.mediaDataUrl,
+              fileName: m.fileName,
+              fileSize: m.fileSize,
+              mimeType: m.mimeType,
+              durationSec: m.durationSec,
+              waveform: m.waveform,
+              forwarded: true,
+            })
+          }
+        />
+      )}
+
+      {viewOnceMsg && <ViewOnceModal message={viewOnceMsg} onClose={handleCloseViewOnce} />}
+
+      {(outgoingCall || incomingCall) && (
+        <CallOverlay
+          me={profile}
+          outgoingTarget={outgoingCall}
+          incomingSignal={incomingCall}
+          onEnd={handleCallEnded}
+        />
+      )}
+    </div>
+  );
+}
