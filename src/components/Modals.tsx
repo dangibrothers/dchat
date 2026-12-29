@@ -114,8 +114,8 @@ export const FindFriendModal: React.FC<FindFriendModalProps> = ({
       <div className="w-full max-w-md max-h-[85vh] flex flex-col bg-white dark:bg-[#111b21] rounded-2xl shadow-2xl border border-[#e9edef] dark:border-[#222d34] overflow-hidden animate-fade-up">
         <div className="px-5 py-4 bg-[#008069] dark:bg-[#202c33] text-white flex items-center justify-between">
           <div>
-            <h2 className="font-semibold text-base">Private Discovery</h2>
-            <p className="text-[11px] text-white/80">Search exact @username or exact Email ID</p>
+            <h2 className="font-semibold text-base">Add Friend</h2>
+            <p className="text-[11px] text-white/80">@username or email</p>
           </div>
           <button type="button" onClick={onClose} className="p-1.5 rounded-full hover:bg-white/15">
             <X className="w-5 h-5" />
@@ -130,7 +130,7 @@ export const FindFriendModal: React.FC<FindFriendModalProps> = ({
                 type="text"
                 value={queryText}
                 onChange={(e) => setQueryText(e.target.value)}
-                placeholder="@username or exact@email.com"
+                placeholder="@username or email"
                 className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] focus:outline-none focus:ring-2 focus:ring-[#00a884]"
               />
             </div>
@@ -139,7 +139,7 @@ export const FindFriendModal: React.FC<FindFriendModalProps> = ({
               disabled={searching}
               className="px-4 py-2.5 rounded-xl bg-[#00a884] hover:bg-[#008069] text-white text-sm font-semibold disabled:opacity-60"
             >
-              {searching ? '…' : 'Find'}
+              {searching ? '…' : 'Search'}
             </button>
           </form>
 
@@ -156,7 +156,7 @@ export const FindFriendModal: React.FC<FindFriendModalProps> = ({
 
           {result === null && (
             <p className="text-xs text-center text-[#667781] dark:text-[#8696a0] py-2">
-              No exact match found. Remember: there is no public directory — enter the full @username or email.
+              User not found.
             </p>
           )}
 
@@ -477,7 +477,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       // Attempt direct email send via authenticated SMTP backend if configured
       const mailResult = await trySendBackupToEmail(filename, json);
       setBackupNotice(
-        `Encrypted ${counts.chats} chats & ${counts.messages} messages (${filename}). ${mailResult.message}`
+        mailResult.sent
+          ? `Backup sent to ${me.email}.`
+          : `Backup saved (${counts.chats} chats).`
       );
       setBackupPassword('');
     } catch (err) {
@@ -521,13 +523,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
       <div className="w-full max-w-lg max-h-[90vh] flex flex-col bg-white dark:bg-[#111b21] rounded-2xl shadow-2xl border border-[#e9edef] dark:border-[#222d34] overflow-hidden animate-fade-up">
         <div className="px-5 py-4 bg-[#008069] dark:bg-[#202c33] text-white flex items-center justify-between">
-          <h2 className="font-semibold text-base">Settings & Privacy</h2>
+          <h2 className="font-semibold text-base">Settings</h2>
           <button type="button" onClick={onClose} className="p-1.5 rounded-full hover:bg-white/15">
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="p-5 overflow-y-auto space-y-6">
+        <div className="p-5 overflow-y-auto space-y-5">
           {/* Profile Section */}
           <section className="space-y-3">
             <div className="flex items-center gap-4">
@@ -551,7 +553,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 type="text"
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="Display name"
+                placeholder="Name"
                 className="px-3 py-2 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] focus:outline-none"
               />
               <input
@@ -567,9 +569,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <button
                 type="button"
                 onClick={handleSaveProfile}
-                className="px-3.5 py-1.5 rounded-lg bg-[#00a884] text-white text-xs font-semibold hover:bg-[#008069]"
+                className="px-4 py-1.5 rounded-full bg-[#00a884] text-white text-xs font-semibold hover:bg-[#008069] transition"
               >
-                Save Profile
+                Save
               </button>
             </div>
           </section>
@@ -580,40 +582,30 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <section className="flex items-center justify-between">
             <div className="flex items-center gap-3">
               {darkMode ? <Moon className="w-5 h-5 text-[#00a884]" /> : <Sun className="w-5 h-5 text-[#008069]" />}
-              <div>
-                <p className="text-sm font-medium text-[#111b21] dark:text-[#e9edef]">Appearance</p>
-                <p className="text-xs text-[#667781] dark:text-[#8696a0]">
-                  {darkMode ? 'Dark mode enabled' : 'Light mode enabled'}
-                </p>
-              </div>
+              <p className="text-sm font-medium text-[#111b21] dark:text-[#e9edef]">Theme</p>
             </div>
             <button
               type="button"
               onClick={onToggleDark}
-              className="px-3.5 py-1.5 rounded-full bg-[#f0f2f5] dark:bg-[#202c33] text-xs font-semibold text-[#111b21] dark:text-[#e9edef]"
+              className="px-4 py-1.5 rounded-full bg-[#f0f2f5] dark:bg-[#202c33] text-xs font-semibold text-[#111b21] dark:text-[#e9edef]"
             >
-              Switch to {darkMode ? 'Light' : 'Dark'}
+              {darkMode ? 'Dark' : 'Light'}
             </button>
           </section>
 
-          {/* Install Dchat PWA */}
+          {/* Install App */}
           {!isInstalled && onInstallApp && (
-            <section className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#e7f8f3] dark:bg-[#025144]/35">
-              <div className="flex items-center gap-2.5 min-w-0">
+            <section className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
                 <Smartphone className="w-5 h-5 text-[#00a884] shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-[#111b21] dark:text-[#e9edef]">
-                    Install Dchat on your phone
-                  </p>
-                  <p className="text-[11px] text-[#54656f] dark:text-[#a6e7d8] truncate">
-                    Launch fullscreen right from your home screen
-                  </p>
-                </div>
+                <p className="text-sm font-medium text-[#111b21] dark:text-[#e9edef]">
+                  Install App
+                </p>
               </div>
               <button
                 type="button"
                 onClick={onInstallApp}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#00a884] hover:bg-[#008069] text-white text-xs font-semibold shrink-0"
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#00a884] hover:bg-[#008069] text-white text-xs font-semibold shrink-0 transition"
               >
                 <Download className="w-3.5 h-3.5" />
                 Install
@@ -621,25 +613,42 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </section>
           )}
 
+          {/* Hidden Chats */}
+          {onOpenHiddenVault && (
+            <section className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <Lock className="w-5 h-5 text-[#00a884] shrink-0" />
+                <p className="text-sm font-medium text-[#111b21] dark:text-[#e9edef]">
+                  Hidden Chats
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenHiddenVault();
+                }}
+                className="px-4 py-1.5 rounded-full bg-[#f0f2f5] dark:bg-[#202c33] hover:bg-[#00a884]/15 text-[#111b21] dark:text-[#e9edef] text-xs font-semibold shrink-0 transition"
+              >
+                Open
+              </button>
+            </section>
+          )}
+
           <div className="h-px bg-[#e9edef] dark:bg-[#222d34]" />
 
-          {/* Sounds & Alerts */}
+          {/* Sounds */}
           <section className="space-y-3">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-3">
                 {soundsOn ? (
                   <Volume2 className="w-5 h-5 text-[#00a884]" />
                 ) : (
                   <VolumeX className="w-5 h-5 text-[#8696a0]" />
                 )}
-                <div>
-                  <p className="text-sm font-medium text-[#111b21] dark:text-[#e9edef]">
-                    Sounds &amp; Ringtone
-                  </p>
-                  <p className="text-xs text-[#667781] dark:text-[#8696a0]">
-                    Notification chime, calling tone &amp; incoming ring
-                  </p>
-                </div>
+                <p className="text-sm font-medium text-[#111b21] dark:text-[#e9edef]">
+                  Sounds
+                </p>
               </div>
               <button
                 type="button"
@@ -653,17 +662,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     setPreviewing('none');
                   }
                 }}
-                className={`px-3 py-1.5 rounded-full text-xs font-semibold ${
+                className={`px-4 py-1.5 rounded-full text-xs font-semibold ${
                   soundsOn
                     ? 'bg-[#00a884] text-white'
                     : 'bg-[#f0f2f5] dark:bg-[#202c33] text-[#667781] dark:text-[#8696a0]'
                 }`}
               >
-                {soundsOn ? 'On' : 'Muted'}
+                {soundsOn ? 'On' : 'Off'}
               </button>
             </div>
 
-            <div className="grid grid-cols-3 gap-2 text-[11px]">
+            <div className="grid grid-cols-3 gap-2 text-xs">
               <button
                 type="button"
                 onClick={() => {
@@ -674,7 +683,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 }}
                 className="px-2 py-2 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] font-medium hover:bg-[#00a884]/15 transition"
               >
-                Notification
+                Message
               </button>
               <button
                 type="button"
@@ -695,7 +704,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     : 'bg-[#f0f2f5] dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] hover:bg-[#00a884]/15'
                 }`}
               >
-                {previewing === 'calling' ? 'Stop Calling' : 'Calling Tone'}
+                {previewing === 'calling' ? 'Stop' : 'Calling'}
               </button>
               <button
                 type="button"
@@ -716,7 +725,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     : 'bg-[#f0f2f5] dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] hover:bg-[#00a884]/15'
                 }`}
               >
-                {previewing === 'ringing' ? 'Stop Ring' : 'Ringtone'}
+                {previewing === 'ringing' ? 'Stop' : 'Ringtone'}
               </button>
             </div>
 
@@ -730,22 +739,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-xl border border-[#00a884]/40 text-xs font-medium text-[#008069] dark:text-[#00a884] hover:bg-[#00a884]/10 transition"
               >
                 <Bell className="w-3.5 h-3.5" />
-                {notifPerm === 'denied' ? 'Notifications blocked in browser settings' : 'Enable popup notifications'}
+                {notifPerm === 'denied' ? 'Notifications Off' : 'Enable Notifications'}
               </button>
             )}
           </section>
 
           <div className="h-px bg-[#e9edef] dark:bg-[#222d34]" />
 
-          {/* Encrypted Email Backup */}
+          {/* Backup */}
           <section className="space-y-2.5">
             <div className="flex items-center gap-2 text-[#111b21] dark:text-[#e9edef]">
               <Mail className="w-4 h-4 text-[#00a884]" />
-              <h3 className="text-sm font-semibold">Backup Chats to Email</h3>
+              <h3 className="text-sm font-medium">Backup Chats</h3>
             </div>
-            <p className="text-xs text-[#667781] dark:text-[#8696a0]">
-              Encrypts your local chat history with AES-256-GCM (PBKDF2) into a password-protected <code>.json</code> file and downloads/emails it to <strong>{me.email}</strong>.
-            </p>
             <div className="flex gap-2">
               <div className="relative flex-1">
                 <Lock className="w-3.5 h-3.5 text-[#8696a0] absolute left-3 top-1/2 -translate-y-1/2" />
@@ -753,7 +759,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   type="password"
                   value={backupPassword}
                   onChange={(e) => setBackupPassword(e.target.value)}
-                  placeholder="Set backup password"
+                  placeholder="Password"
                   className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-xs text-[#111b21] dark:text-[#e9edef] focus:outline-none"
                 />
               </div>
@@ -761,25 +767,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 type="button"
                 disabled={busyBackup}
                 onClick={handleBackupToEmail}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#00a884] hover:bg-[#008069] text-white text-xs font-semibold shrink-0 disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#00a884] hover:bg-[#008069] text-white text-xs font-semibold shrink-0 disabled:opacity-60"
               >
                 <Download className="w-3.5 h-3.5" />
-                {busyBackup ? 'Encrypting…' : 'Backup'}
+                {busyBackup ? 'Saving…' : 'Backup'}
               </button>
             </div>
             {backupError && <p className="text-xs text-red-500">{backupError}</p>}
             {backupNotice && <p className="text-xs text-[#008069] dark:text-[#00a884]">{backupNotice}</p>}
           </section>
 
-          {/* Restore from Backup */}
+          {/* Restore */}
           <section className="space-y-2.5">
             <div className="flex items-center gap-2 text-[#111b21] dark:text-[#e9edef]">
               <Upload className="w-4 h-4 text-[#00a884]" />
-              <h3 className="text-sm font-semibold">Restore from Backup</h3>
+              <h3 className="text-sm font-medium">Restore Chats</h3>
             </div>
             <label className="flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border border-dashed border-[#8696a0]/60 text-xs text-[#54656f] dark:text-[#8696a0] cursor-pointer hover:border-[#00a884]">
               <Upload className="w-3.5 h-3.5" />
-              <span>{restoreFileName || 'Choose encrypted .json backup file'}</span>
+              <span className="truncate">{restoreFileName || 'Choose backup file'}</span>
               <input type="file" accept=".json,application/json" className="hidden" onChange={handleRestoreFilePick} />
             </label>
             <div className="flex gap-2">
@@ -787,13 +793,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 type="password"
                 value={restorePassword}
                 onChange={(e) => setRestorePassword(e.target.value)}
-                placeholder="Backup password"
+                placeholder="Password"
                 className="flex-1 px-3 py-2 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-xs text-[#111b21] dark:text-[#e9edef] focus:outline-none"
               />
               <button
                 type="button"
                 onClick={handleRestore}
-                className="px-3.5 py-2 rounded-xl bg-[#202c33] dark:bg-[#2a3942] text-white text-xs font-semibold hover:bg-[#008069]"
+                className="px-4 py-2 rounded-xl bg-[#202c33] dark:bg-[#2a3942] text-white text-xs font-semibold hover:bg-[#008069]"
               >
                 Restore
               </button>
@@ -804,57 +810,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           <div className="h-px bg-[#e9edef] dark:bg-[#222d34]" />
 
-          {/* Hidden Chats Vault */}
-          {onOpenHiddenVault && (
-            <section className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-[#f0f2f5] dark:bg-[#202c33]">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-[#00a884]/15 text-[#00a884] flex items-center justify-center shrink-0">
-                  <Lock className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-[#111b21] dark:text-[#e9edef]">
-                    Hidden Chats Vault
-                  </p>
-                  <p className="text-[11px] text-[#667781] dark:text-[#8696a0] truncate">
-                    Lock &amp; hide private chats behind a 4-digit PIN
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenHiddenVault();
-                }}
-                className="px-3.5 py-1.5 rounded-full bg-[#008069] hover:bg-[#025144] text-white text-xs font-semibold shrink-0 transition"
-              >
-                Open
-              </button>
-            </section>
-          )}
-
-          {/* Privacy Note */}
-          <div className="p-3.5 rounded-2xl bg-[#e7f8f3] dark:bg-[#025144]/30 flex items-start gap-2.5 text-xs text-[#025144] dark:text-[#a6e7d8]">
-            <Shield className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>
-              Android APK builds enable <code>FLAG_SECURE</code> to block screenshots and screen recording across Dchat. EXIF metadata is stripped before photos leave your device.
+          {/* Dangi Brothers Card */}
+          <div className="flex items-center justify-center gap-2.5 py-1 text-center">
+            <img src="/icon-192.png" alt="Dchat" className="w-7 h-7 rounded-lg" />
+            <span className="text-xs text-[#667781] dark:text-[#8696a0]">
+              <strong className="text-[#111b21] dark:text-[#e9edef]">Dchat</strong> · by{' '}
+              <strong className="text-[#008069] dark:text-[#00a884]">Dangi Brothers</strong>
             </span>
-          </div>
-
-          {/* Founder Company Card */}
-          <div className="p-3.5 rounded-2xl border border-[#e9edef] dark:border-[#222d34] bg-[#f7f8fa] dark:bg-[#0d161c] flex items-center gap-3">
-            <img src="/icon-192.png" alt="Dchat" className="w-10 h-10 rounded-xl shadow-sm shrink-0" />
-            <div className="min-w-0">
-              <p className="text-sm font-bold text-[#111b21] dark:text-[#e9edef]">
-                Dchat
-              </p>
-              <p className="text-xs text-[#667781] dark:text-[#8696a0]">
-                Founded by <strong className="text-[#008069] dark:text-[#00a884]">Dangi Brothers</strong>
-              </p>
-              <p className="text-[10px] text-[#8696a0]">
-                Privacy-first messaging · Zero phone numbers
-              </p>
-            </div>
           </div>
 
           <div className="flex items-center justify-between pt-1">
@@ -864,12 +826,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               className="inline-flex items-center gap-1.5 text-xs font-medium text-red-600 dark:text-red-400 hover:underline"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              Wipe local chats
+              Clear chats
             </button>
             <button
               type="button"
               onClick={onSignOut}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-semibold"
             >
               <LogOut className="w-3.5 h-3.5" />
               Sign out

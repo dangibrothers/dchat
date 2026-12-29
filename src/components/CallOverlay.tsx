@@ -359,9 +359,6 @@ export const CallOverlay: React.FC<CallOverlayProps> = ({
                 ? `Calling (${callType})…`
                 : formatDuration(elapsedSec)}
         </p>
-        <span className="mt-2 text-[11px] uppercase tracking-wider text-[#00a884] font-medium">
-          Peer-to-Peer Encrypted
-        </span>
       </div>
 
       {/* Bottom Controls */}

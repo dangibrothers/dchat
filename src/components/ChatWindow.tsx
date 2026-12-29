@@ -336,7 +336,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 ) : (
                   <EyeOff className="w-4 h-4 text-[#00a884]" />
                 )}
-                <span>{thread.hidden ? 'Unhide chat' : 'Hide chat (PIN lock)'}</span>
+                <span>{thread.hidden ? 'Unhide chat' : 'Hide chat'}</span>
               </button>
               <button
                 type="button"
@@ -440,10 +440,6 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         }}
         className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 space-y-1.5 chat-wallpaper-light dark:chat-wallpaper-dark"
       >
-        <div className="mx-auto max-w-md mb-3 text-center text-[11px] text-[#54656f] dark:text-[#8696a0] bg-white/80 dark:bg-[#182229]/90 px-3 py-1.5 rounded-lg shadow-sm">
-          Messages burn from the server after delivery and stay stored locally on your device.
-        </div>
-
         {messages.map((msg, idx) => {
           const isOwn = msg.senderUid === me.uid;
           const prev = messages[idx - 1];
@@ -760,22 +756,22 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                   <div className="absolute bottom-12 left-0 w-52 rounded-2xl bg-white dark:bg-[#233138] shadow-2xl border border-[#e9edef] dark:border-[#2a3942] py-1.5 z-30 text-xs animate-fade-up">
                     <label className="flex items-center gap-2.5 px-4 py-2.5 hover:bg-[#f0f2f5] dark:hover:bg-[#182229] cursor-pointer">
                       <ImageIcon className="w-4 h-4 text-[#00a884]" />
-                      <span>Photo (EXIF stripped)</span>
+                      <span>Photo</span>
                       <input type="file" accept="image/*" className="hidden" onChange={(e) => handleFileAttach(e, 'image')} />
                     </label>
                     <label className="flex items-center gap-2.5 px-4 py-2.5 hover:bg-[#f0f2f5] dark:hover:bg-[#182229] cursor-pointer">
                       <EyeOff className="w-4 h-4 text-amber-500" />
-                      <span>View-Once Photo</span>
+                      <span>View Once</span>
                       <input type="file" accept="image/*" className="hidden" onChange={(e) => handleFileAttach(e, 'viewOnceImage')} />
                     </label>
                     <label className="flex items-center gap-2.5 px-4 py-2.5 hover:bg-[#f0f2f5] dark:hover:bg-[#182229] cursor-pointer">
                       <Video className="w-4 h-4 text-sky-500" />
-                      <span>Video (&lt;550 KB)</span>
+                      <span>Video</span>
                       <input type="file" accept="video/*" className="hidden" onChange={(e) => handleFileAttach(e, 'video')} />
                     </label>
                     <label className="flex items-center gap-2.5 px-4 py-2.5 hover:bg-[#f0f2f5] dark:hover:bg-[#182229] cursor-pointer">
                       <FileText className="w-4 h-4 text-emerald-600" />
-                      <span>Document (&lt;550 KB)</span>
+                      <span>Document</span>
                       <input type="file" className="hidden" onChange={(e) => handleFileAttach(e, 'document')} />
                     </label>
                   </div>

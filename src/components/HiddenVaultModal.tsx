@@ -150,7 +150,7 @@ export const HiddenVaultModal: React.FC<HiddenVaultModalProps> = ({
         ? 'Protect hidden conversations on this device'
         : step === 'confirm'
           ? 'Re-enter the same 4 digits to lock your vault'
-          : `${hiddenThreads.length} locked chat${hiddenThreads.length === 1 ? '' : 's'} · stored locally`;
+          : `${hiddenThreads.length} hidden chat${hiddenThreads.length === 1 ? '' : 's'}`;
 
   return (
     <div
@@ -243,11 +243,7 @@ export const HiddenVaultModal: React.FC<HiddenVaultModalProps> = ({
               </div>
             )}
 
-            <div className="pt-2 border-t border-[#e9edef] dark:border-[#222d34] flex items-center justify-between text-[11px] text-[#667781] dark:text-[#8696a0]">
-              <span className="inline-flex items-center gap-1">
-                <ShieldCheck className="w-3.5 h-3.5 text-[#00a884]" />
-                PIN hashed locally
-              </span>
+            <div className="pt-2 border-t border-[#e9edef] dark:border-[#222d34] flex items-center justify-end text-[11px]">
               <button
                 type="button"
                 onClick={() => {

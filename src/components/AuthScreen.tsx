@@ -343,10 +343,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             <span>Almost ready</span>
           </div>
           <h1 className="text-2xl font-bold text-[#111b21] dark:text-[#e9edef]">
-            Create your Dchat profile
+            Set up profile
           </h1>
           <p className="text-sm text-[#667781] dark:text-[#8696a0] mt-1">
-            No phone number needed. Friends can only find you by your exact <strong className="text-[#111b21] dark:text-[#e9edef]">@username</strong> or exact email.
+            Add your photo, name, and username.
           </p>
 
           <form onSubmit={handleCompleteProfile} className="mt-6 space-y-5">
@@ -363,9 +363,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   onChange={handleAvatarUpload}
                 />
               </label>
-              <span className="text-[11px] text-[#667781] dark:text-[#8696a0] mt-2">
-                EXIF metadata is automatically stripped
-              </span>
             </div>
 
             <div>
@@ -643,7 +640,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           </div>
 
           <div className="bg-[#f7f8fa] dark:bg-[#0d161c] border-t border-[#e9edef] dark:border-[#222d34] px-6 py-3.5 text-[11px] text-[#667781] dark:text-[#8696a0] flex items-center justify-between gap-2">
-            <span className="font-medium">© Dangi Brothers · Private &amp; Local-First</span>
+            <span className="font-medium">© Dangi Brothers</span>
             {!isInstalled && onInstallApp ? (
               <button
                 type="button"
@@ -654,7 +651,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 Install App
               </button>
             ) : (
-              <span className="text-[#00a884] font-medium">Encrypted</span>
+              <span className="text-[#00a884] font-medium">Dchat</span>
             )}
           </div>
         </div>

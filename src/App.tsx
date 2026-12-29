@@ -1444,25 +1444,11 @@ export default function App() {
               className="w-20 h-20 rounded-3xl shadow-xl ring-4 ring-[#00a884]/15 mb-5"
             />
             <h2 className="text-2xl font-bold text-[#111b21] dark:text-[#e9edef] tracking-tight">
-              Dchat Private Messenger
+              Dchat
             </h2>
             <p className="text-xs font-semibold text-[#008069] dark:text-[#00a884] mt-1 tracking-wide uppercase">
-              Founded by Dangi Brothers
+              by Dangi Brothers
             </p>
-            <p className="text-sm text-[#667781] dark:text-[#8696a0] mt-3 max-w-md leading-relaxed">
-              No phone numbers. No public directories. Messages burn from the relay server after delivery and stay stored locally on your device.
-            </p>
-            <div className="mt-6 flex flex-wrap items-center justify-center gap-2 text-xs text-[#54656f] dark:text-[#aebac1]">
-              <span className="px-3.5 py-1.5 rounded-full bg-white dark:bg-[#202c33] shadow-sm border border-[#e9edef] dark:border-[#2a3942]">
-                PIN-Locked Hidden Chats
-              </span>
-              <span className="px-3.5 py-1.5 rounded-full bg-white dark:bg-[#202c33] shadow-sm border border-[#e9edef] dark:border-[#2a3942]">
-                24h Friends-only Status
-              </span>
-              <span className="px-3.5 py-1.5 rounded-full bg-white dark:bg-[#202c33] shadow-sm border border-[#e9edef] dark:border-[#2a3942]">
-                AES-256 Encrypted Backup
-              </span>
-            </div>
           </div>
         )}
       </main>

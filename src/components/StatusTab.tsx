@@ -336,7 +336,7 @@ export const StatusTab: React.FC<StatusTabProps> = ({
                   maxLength={200}
                   value={caption}
                   onChange={(e) => setCaption(e.target.value)}
-                  placeholder="Add a caption… (EXIF stripped)"
+                  placeholder="Add a caption…"
                   className="w-full px-4 py-2.5 rounded-full bg-white/15 text-white placeholder-white/60 text-sm focus:outline-none"
                 />
               </div>
