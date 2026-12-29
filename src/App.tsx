@@ -2,13 +2,17 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import {
+  BellOff,
   Check,
   CheckCheck,
   CircleDashed,
   Download,
+  Lock,
   MessageSquare,
   Moon,
+  MoreVertical,
   Phone,
+  Pin,
   Search,
   Settings,
   ShieldCheck,
@@ -71,6 +75,7 @@ import { Avatar } from './components/Avatar';
 import { CallOverlay } from './components/CallOverlay';
 import { CallsTab } from './components/CallsTab';
 import { ChatWindow } from './components/ChatWindow';
+import { hasVaultPin, HiddenVaultModal } from './components/HiddenVaultModal';
 import { InstallModal } from './components/InstallModal';
 import {
   FindFriendModal,
@@ -143,10 +148,14 @@ export default function App() {
   } | null>(null);
   const [incomingCall, setIncomingCall] = useState<CallSignal | null>(null);
 
-  // Modals
+  // Modals & menus
+  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
   const [newGroupOpen, setNewGroupOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [vaultOpen, setVaultOpen] = useState(false);
+  const [vaultMode, setVaultMode] = useState<'unlock' | 'setup'>('unlock');
+  const [pendingHideChatId, setPendingHideChatId] = useState<string | null>(null);
   const [forwardingMsg, setForwardingMsg] = useState<ChatMessage | null>(null);
   const [viewOnceMsg, setViewOnceMsg] = useState<ChatMessage | null>(null);
 
@@ -398,21 +407,23 @@ export default function App() {
             status: isOpen ? 'seen' : 'delivered',
           }).catch(() => {});
 
-          // Play incoming message notification sound + optional browser notification
-          playMessageNotification();
-          if (
-            document.hidden &&
-            typeof Notification !== 'undefined' &&
-            Notification.permission === 'granted'
-          ) {
-            try {
-              new Notification(msg.senderName || 'New message on Dchat', {
-                body: preview,
-                icon: '/icon-192.png',
-                tag: msg.chatId,
-              });
-            } catch {
-              // ignore notification constructor restriction on mobile Chrome
+          // Play incoming message notification sound + optional browser notification (respect mute & hidden privacy)
+          if (!nextThread.muted && !nextThread.hidden) {
+            playMessageNotification();
+            if (
+              document.hidden &&
+              typeof Notification !== 'undefined' &&
+              Notification.permission === 'granted'
+            ) {
+              try {
+                new Notification(msg.senderName || 'New message on Dchat', {
+                  body: preview,
+                  icon: '/icon-192.png',
+                  tag: msg.chatId,
+                });
+              } catch {
+                // ignore notification constructor restriction on mobile Chrome
+              }
             }
           }
 
@@ -833,16 +844,54 @@ export default function App() {
     setCalls(await localDb.getCalls(profile.uid));
   };
 
+  const handleToggleHidden = async (thread: ChatThread) => {
+    if (!profile) return;
+    if (!thread.hidden && !hasVaultPin(profile.uid)) {
+      setPendingHideChatId(thread.chatId);
+      setVaultMode('setup');
+      setVaultOpen(true);
+      return;
+    }
+    const nextHidden = !thread.hidden;
+    await localDb.saveChat(profile.uid, { ...thread, hidden: nextHidden });
+    if (nextHidden && activeChatId === thread.chatId) {
+      setActiveChatId(null);
+    }
+    await reloadLocalState(profile.uid);
+  };
+
+  const handleTogglePin = async (thread: ChatThread) => {
+    if (!profile) return;
+    await localDb.saveChat(profile.uid, { ...thread, pinned: !thread.pinned });
+    await reloadLocalState(profile.uid);
+  };
+
+  const handleToggleMute = async (thread: ChatThread) => {
+    if (!profile) return;
+    await localDb.saveChat(profile.uid, { ...thread, muted: !thread.muted });
+    await reloadLocalState(profile.uid);
+  };
+
+  const hiddenThreads = useMemo(
+    () => threads.filter((t) => Boolean(t.hidden)),
+    [threads]
+  );
+
+  const visibleThreads = useMemo(
+    () => threads.filter((t) => !t.hidden),
+    [threads]
+  );
+
   const filteredThreads = useMemo(() => {
     const q = chatFilter.trim().toLowerCase();
-    if (!q) return threads;
-    return threads.filter(
+    if (!q) return visibleThreads;
+    return visibleThreads.filter(
       (t) =>
         t.name.toLowerCase().includes(q) ||
         (t.username && t.username.toLowerCase().includes(q)) ||
         t.lastMessageText.toLowerCase().includes(q)
     );
-  }, [threads, chatFilter]);
+  }, [visibleThreads, chatFilter]);
 
   const activeIsBlocked = useMemo(() => {
     if (!profile || !activeThread?.peerUid) return false;
@@ -890,77 +939,147 @@ export default function App() {
     );
   }
 
-  const totalUnread = threads.reduce((acc, t) => acc + (t.unreadCount || 0), 0);
+  const totalUnread = visibleThreads.reduce((acc, t) => acc + (t.unreadCount || 0), 0);
+  const hiddenUnread = hiddenThreads.reduce((acc, t) => acc + (t.unreadCount || 0), 0);
 
   return (
-    <div className="h-full w-full flex bg-[#f0f2f5] dark:bg-[#0b141a] overflow-hidden">
+    <div
+      className="h-full w-full flex bg-[#f0f2f5] dark:bg-[#0b141a] overflow-hidden"
+      onClick={() => headerMenuOpen && setHeaderMenuOpen(false)}
+    >
       {/* Left Sidebar (Full screen on mobile when no chat open) */}
       <aside
         className={`${
           activeChatId ? 'hidden md:flex' : 'flex'
-        } flex-col w-full md:w-[360px] lg:w-[400px] shrink-0 bg-white dark:bg-[#111b21] border-r border-[#e9edef] dark:border-[#222d34] h-full`}
+        } relative flex-col w-full md:w-[360px] lg:w-[400px] shrink-0 bg-white dark:bg-[#111b21] border-r border-[#e9edef] dark:border-[#222d34] h-full`}
       >
-        {/* Top App Bar */}
-        <header className="px-4 py-3 pt-safe bg-[#008069] md:bg-[#f0f2f5] dark:bg-[#202c33] text-white md:text-[#111b21] dark:text-[#e9edef] flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2.5">
+        {/* Top App Bar — clean, spacious icon arrangement */}
+        <header className="px-4 py-3 pt-safe bg-gradient-to-r from-[#025144] to-[#008069] md:from-[#f0f2f5] md:to-[#f0f2f5] dark:from-[#202c33] dark:to-[#202c33] text-white md:text-[#111b21] dark:text-[#e9edef] flex items-center justify-between shrink-0 shadow-sm md:shadow-none z-20">
+          <div className="flex items-center gap-3 min-w-0">
             <Avatar src={profile.photoURL} name={profile.displayName} size="sm" />
-            <div>
-              <h1 className="text-base font-bold leading-tight tracking-tight">Dchat</h1>
-              <p className="text-[10px] opacity-80 md:text-[#667781] dark:text-[#8696a0]">
-                @{profile.username}
+            <div className="min-w-0">
+              <h1 className="text-[17px] font-bold leading-tight tracking-tight truncate">
+                Dchat
+              </h1>
+              <p className="text-[10px] opacity-85 md:text-[#667781] dark:text-[#8696a0] truncate">
+                by Dangi Brothers · @{profile.username}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-0.5">
-            {!isInstalled && (
-              <button
-                type="button"
-                onClick={promptInstall}
-                aria-label="Install Dchat App"
-                title="Install Dchat App"
-                className="p-2 rounded-full hover:bg-white/15 md:hover:bg-black/5 dark:hover:bg-white/10 transition text-white md:text-[#008069] dark:text-[#00a884]"
-              >
-                <Download className="w-5 h-5" />
-              </button>
-            )}
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setPendingHideChatId(null);
+                setVaultMode(hasVaultPin(profile.uid) ? 'unlock' : 'setup');
+                setVaultOpen(true);
+              }}
+              aria-label="Hidden chats vault"
+              title="Hidden chats vault"
+              className="relative w-9 h-9 rounded-full flex items-center justify-center hover:bg-white/15 md:hover:bg-black/5 dark:hover:bg-white/10 transition"
+            >
+              <Lock className="w-[18px] h-[18px]" />
+              {hiddenUnread > 0 && (
+                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#00e676]" />
+              )}
+            </button>
+
             <button
               type="button"
               onClick={() => setFindOpen(true)}
               aria-label="Find friend"
-              className="relative p-2 rounded-full hover:bg-white/15 md:hover:bg-black/5 dark:hover:bg-white/10 transition"
+              title="Find friend"
+              className="relative w-9 h-9 rounded-full flex items-center justify-center hover:bg-white/15 md:hover:bg-black/5 dark:hover:bg-white/10 transition"
             >
-              <UserPlus className="w-5 h-5" />
+              <UserPlus className="w-[19px] h-[19px]" />
               {incomingRequests.length > 0 && (
-                <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-[#00a884] text-white text-[10px] font-bold flex items-center justify-center">
+                <span className="absolute top-0.5 right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#00a884] text-white text-[9px] font-bold flex items-center justify-center shadow">
                   {incomingRequests.length}
                 </span>
               )}
             </button>
-            <button
-              type="button"
-              onClick={() => setNewGroupOpen(true)}
-              aria-label="New group"
-              className="p-2 rounded-full hover:bg-white/15 md:hover:bg-black/5 dark:hover:bg-white/10 transition"
-            >
-              <Users className="w-5 h-5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setDarkMode((d) => !d)}
-              aria-label="Toggle theme"
-              className="p-2 rounded-full hover:bg-white/15 md:hover:bg-black/5 dark:hover:bg-white/10 transition"
-            >
-              {darkMode ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
-            </button>
-            <button
-              type="button"
-              onClick={() => setSettingsOpen(true)}
-              aria-label="Settings"
-              className="p-2 rounded-full hover:bg-white/15 md:hover:bg-black/5 dark:hover:bg-white/10 transition"
-            >
-              <Settings className="w-5 h-5" />
-            </button>
+
+            <div className="relative" onClick={(e) => e.stopPropagation()}>
+              <button
+                type="button"
+                onClick={() => setHeaderMenuOpen((v) => !v)}
+                aria-label="More options"
+                title="More options"
+                className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-white/15 md:hover:bg-black/5 dark:hover:bg-white/10 transition"
+              >
+                <MoreVertical className="w-[19px] h-[19px]" />
+              </button>
+
+              {headerMenuOpen && (
+                <div className="absolute right-0 top-11 w-56 rounded-2xl bg-white dark:bg-[#233138] text-[#111b21] dark:text-[#e9edef] shadow-2xl border border-[#e9edef] dark:border-[#2a3942] py-1.5 z-40 text-sm animate-fade-up">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      setNewGroupOpen(true);
+                    }}
+                    className="w-full px-4 py-2.5 flex items-center gap-3 hover:bg-[#f0f2f5] dark:hover:bg-[#182229] text-left"
+                  >
+                    <Users className="w-4 h-4 text-[#00a884]" />
+                    <span>New group chat</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      setPendingHideChatId(null);
+                      setVaultMode(hasVaultPin(profile.uid) ? 'unlock' : 'setup');
+                      setVaultOpen(true);
+                    }}
+                    className="w-full px-4 py-2.5 flex items-center gap-3 hover:bg-[#f0f2f5] dark:hover:bg-[#182229] text-left"
+                  >
+                    <Lock className="w-4 h-4 text-[#00a884]" />
+                    <span>Hidden chats vault</span>
+                  </button>
+                  {!isInstalled && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHeaderMenuOpen(false);
+                        promptInstall();
+                      }}
+                      className="w-full px-4 py-2.5 flex items-center gap-3 hover:bg-[#f0f2f5] dark:hover:bg-[#182229] text-left"
+                    >
+                      <Download className="w-4 h-4 text-[#00a884]" />
+                      <span>Install app on phone</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      setDarkMode((d) => !d);
+                    }}
+                    className="w-full px-4 py-2.5 flex items-center gap-3 hover:bg-[#f0f2f5] dark:hover:bg-[#182229] text-left"
+                  >
+                    {darkMode ? (
+                      <Sun className="w-4 h-4 text-[#00a884]" />
+                    ) : (
+                      <Moon className="w-4 h-4 text-[#008069]" />
+                    )}
+                    <span>{darkMode ? 'Light mode' : 'Dark mode'}</span>
+                  </button>
+                  <div className="my-1 h-px bg-[#e9edef] dark:bg-[#2a3942]" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      setSettingsOpen(true);
+                    }}
+                    className="w-full px-4 py-2.5 flex items-center gap-3 hover:bg-[#f0f2f5] dark:hover:bg-[#182229] text-left"
+                  >
+                    <Settings className="w-4 h-4 text-[#54656f] dark:text-[#aebac1]" />
+                    <span>Settings &amp; backup</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 
@@ -1044,14 +1163,43 @@ export default function App() {
                 </div>
               )}
 
-              <div className="flex-1 overflow-y-auto divide-y divide-[#e9edef]/60 dark:divide-[#222d34]/60">
+              <div className="flex-1 overflow-y-auto divide-y divide-[#e9edef]/60 dark:divide-[#222d34]/60 pb-20">
+                {hiddenThreads.length > 0 && !chatFilter.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPendingHideChatId(null);
+                      setVaultMode(hasVaultPin(profile.uid) ? 'unlock' : 'setup');
+                      setVaultOpen(true);
+                    }}
+                    className="w-full px-4 py-3 flex items-center gap-3 hover:bg-[#f5f6f6] dark:hover:bg-[#202c33] text-left transition"
+                  >
+                    <div className="w-11 h-11 rounded-full bg-[#00a884]/12 text-[#008069] dark:text-[#00a884] flex items-center justify-center shrink-0">
+                      <Lock className="w-5 h-5" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-semibold text-[#111b21] dark:text-[#e9edef]">
+                        Locked chats
+                      </p>
+                      <p className="text-[11px] text-[#667781] dark:text-[#8696a0]">
+                        {hiddenThreads.length} hidden conversation{hiddenThreads.length === 1 ? '' : 's'}
+                      </p>
+                    </div>
+                    {hiddenUnread > 0 && (
+                      <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#00a884] text-white text-[11px] font-bold flex items-center justify-center">
+                        {hiddenUnread}
+                      </span>
+                    )}
+                  </button>
+                )}
+
                 {filteredThreads.length === 0 ? (
                   <div className="h-full flex flex-col items-center justify-center p-8 text-center">
-                    <div className="w-16 h-16 rounded-full bg-[#00a884]/15 text-[#00a884] flex items-center justify-center mb-4">
+                    <div className="w-16 h-16 rounded-2xl bg-[#00a884]/15 text-[#00a884] flex items-center justify-center mb-4">
                       <MessageSquare className="w-7 h-7" />
                     </div>
                     <p className="text-sm font-semibold text-[#111b21] dark:text-[#e9edef]">
-                      No chats yet
+                      No visible chats yet
                     </p>
                     <p className="text-xs text-[#667781] dark:text-[#8696a0] mt-1 max-w-xs">
                       Add friends privately using their exact @username or exact email ID.
@@ -1059,7 +1207,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setFindOpen(true)}
-                      className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#00a884] hover:bg-[#008069] text-white text-xs font-semibold transition"
+                      className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#00a884] hover:bg-[#008069] text-white text-xs font-semibold transition shadow-sm"
                     >
                       <UserPlus className="w-4 h-4" />
                       Find a Friend
@@ -1087,7 +1235,7 @@ export default function App() {
                             </p>
                             <span
                               className={`text-[11px] shrink-0 tabular-nums ${
-                                t.unreadCount > 0
+                                t.unreadCount > 0 && !t.muted
                                   ? 'text-[#00a884] font-semibold'
                                   : 'text-[#667781] dark:text-[#8696a0]'
                               }`}
@@ -1109,11 +1257,19 @@ export default function App() {
                                 {t.lastMessageText || (t.isGroup ? 'Group chat' : 'Tap to message')}
                               </span>
                             </p>
-                            {t.unreadCount > 0 && (
-                              <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#00a884] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
-                                {t.unreadCount}
-                              </span>
-                            )}
+                            <div className="flex items-center gap-1 shrink-0">
+                              {t.muted && <BellOff className="w-3.5 h-3.5 text-[#8696a0]" />}
+                              {t.pinned && <Pin className="w-3.5 h-3.5 text-[#8696a0]" />}
+                              {t.unreadCount > 0 && (
+                                <span
+                                  className={`min-w-[20px] h-5 px-1.5 rounded-full text-white text-[11px] font-bold flex items-center justify-center ${
+                                    t.muted ? 'bg-[#8696a0]' : 'bg-[#00a884]'
+                                  }`}
+                                >
+                                  {t.unreadCount}
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </div>
                       </button>
@@ -1225,6 +1381,18 @@ export default function App() {
             );
           })}
         </nav>
+        {/* Floating Action Button (Quick Add Friend / Start Chat) */}
+        {activeTab === 'chats' && (
+          <button
+            type="button"
+            onClick={() => setFindOpen(true)}
+            aria-label="Start new chat"
+            title="Find friend & chat"
+            className="absolute bottom-[78px] right-4 w-13 h-13 p-3.5 rounded-2xl bg-[#00a884] hover:bg-[#008069] active:scale-95 text-white shadow-lg shadow-[#008069]/30 flex items-center justify-center transition z-10"
+          >
+            <UserPlus className="w-5 h-5" />
+          </button>
+        )}
       </aside>
 
       {/* Right Main Pane */}
@@ -1248,6 +1416,9 @@ export default function App() {
             onForwardOpen={setForwardingMsg}
             onOpenViewOnce={handleOpenViewOnce}
             onChangeTimer={handleChangeTimer}
+            onToggleHidden={() => handleToggleHidden(activeThread)}
+            onTogglePin={() => handleTogglePin(activeThread)}
+            onToggleMute={() => handleToggleMute(activeThread)}
             onTyping={(typing) =>
               updatePresence(profile.uid, true, typing ? activeThread.chatId : '')
             }
@@ -1266,24 +1437,29 @@ export default function App() {
             onUnfriend={handleUnfriend}
           />
         ) : (
-          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center bg-[#f0f2f5] dark:bg-[#222e35] border-b-4 border-[#00a884]">
-            <div className="w-20 h-20 rounded-3xl bg-[#00a884]/15 text-[#00a884] flex items-center justify-center mb-5">
-              <ShieldCheck className="w-10 h-10" />
-            </div>
-            <h2 className="text-2xl font-bold text-[#111b21] dark:text-[#e9edef]">
+          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center bg-gradient-to-b from-[#f0f2f5] to-[#e6ecea] dark:from-[#1a252c] dark:to-[#111b21] border-b-4 border-[#00a884]">
+            <img
+              src="/icon-192.png"
+              alt="Dchat"
+              className="w-20 h-20 rounded-3xl shadow-xl ring-4 ring-[#00a884]/15 mb-5"
+            />
+            <h2 className="text-2xl font-bold text-[#111b21] dark:text-[#e9edef] tracking-tight">
               Dchat Private Messenger
             </h2>
-            <p className="text-sm text-[#667781] dark:text-[#8696a0] mt-2 max-w-md leading-relaxed">
+            <p className="text-xs font-semibold text-[#008069] dark:text-[#00a884] mt-1 tracking-wide uppercase">
+              Founded by Dangi Brothers
+            </p>
+            <p className="text-sm text-[#667781] dark:text-[#8696a0] mt-3 max-w-md leading-relaxed">
               No phone numbers. No public directories. Messages burn from the relay server after delivery and stay stored locally on your device.
             </p>
             <div className="mt-6 flex flex-wrap items-center justify-center gap-2 text-xs text-[#54656f] dark:text-[#aebac1]">
-              <span className="px-3 py-1.5 rounded-full bg-white dark:bg-[#111b21] shadow-sm">
-                Exact @username &amp; Email lookup
+              <span className="px-3.5 py-1.5 rounded-full bg-white dark:bg-[#202c33] shadow-sm border border-[#e9edef] dark:border-[#2a3942]">
+                PIN-Locked Hidden Chats
               </span>
-              <span className="px-3 py-1.5 rounded-full bg-white dark:bg-[#111b21] shadow-sm">
+              <span className="px-3.5 py-1.5 rounded-full bg-white dark:bg-[#202c33] shadow-sm border border-[#e9edef] dark:border-[#2a3942]">
                 24h Friends-only Status
               </span>
-              <span className="px-3 py-1.5 rounded-full bg-white dark:bg-[#111b21] shadow-sm">
+              <span className="px-3.5 py-1.5 rounded-full bg-white dark:bg-[#202c33] shadow-sm border border-[#e9edef] dark:border-[#2a3942]">
                 AES-256 Encrypted Backup
               </span>
             </div>
@@ -1335,6 +1511,11 @@ export default function App() {
           onToggleDark={() => setDarkMode((d) => !d)}
           isInstalled={isInstalled}
           onInstallApp={promptInstall}
+          onOpenHiddenVault={() => {
+            setPendingHideChatId(null);
+            setVaultMode(hasVaultPin(profile.uid) ? 'unlock' : 'setup');
+            setVaultOpen(true);
+          }}
           onProfileUpdated={setProfile}
           onRestored={() => reloadLocalState(profile.uid)}
           onWipeLocal={async () => {
@@ -1349,6 +1530,40 @@ export default function App() {
             setSettingsOpen(false);
           }}
           onClose={() => setSettingsOpen(false)}
+        />
+      )}
+
+      {vaultOpen && (
+        <HiddenVaultModal
+          uid={profile.uid}
+          hiddenThreads={hiddenThreads}
+          mode={vaultMode}
+          onOpenChat={(chatId) => {
+            setActiveTab('chats');
+            setActiveChatId(chatId);
+          }}
+          onUnhideChat={async (chatId) => {
+            const target = threads.find((t) => t.chatId === chatId);
+            if (!target) return;
+            await localDb.saveChat(profile.uid, { ...target, hidden: false });
+            await reloadLocalState(profile.uid);
+          }}
+          onPinReady={
+            pendingHideChatId
+              ? async () => {
+                  const target = threads.find((t) => t.chatId === pendingHideChatId);
+                  setPendingHideChatId(null);
+                  if (!target) return;
+                  await localDb.saveChat(profile.uid, { ...target, hidden: true });
+                  if (activeChatId === target.chatId) setActiveChatId(null);
+                  await reloadLocalState(profile.uid);
+                }
+              : undefined
+          }
+          onClose={() => {
+            setPendingHideChatId(null);
+            setVaultOpen(false);
+          }}
         />
       )}
 

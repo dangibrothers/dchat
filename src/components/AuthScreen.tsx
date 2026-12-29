@@ -442,22 +442,24 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   // Step 1: Login / Signup / Reset Password
   return (
     <div className="h-full overflow-y-auto bg-[#f0f2f5] dark:bg-[#0b141a] flex flex-col">
-      {/* Emerald top accent banner reminiscent of classic messaging apps */}
-      <div className="h-44 sm:h-52 bg-[#008069] dark:bg-[#025144] shrink-0" />
+      {/* Refined emerald gradient top banner */}
+      <div className="h-44 sm:h-56 bg-gradient-to-br from-[#025144] via-[#008069] to-[#00a884] shrink-0" />
 
       <div className="flex-1 flex items-start justify-center px-4 -mt-32 pb-8">
-        <div className="w-full max-w-md bg-white dark:bg-[#111b21] rounded-2xl shadow-xl border border-[#e9edef] dark:border-[#222d34] overflow-hidden animate-fade-up">
+        <div className="w-full max-w-md bg-white dark:bg-[#111b21] rounded-3xl shadow-2xl border border-[#e9edef] dark:border-[#222d34] overflow-hidden animate-fade-up">
           <div className="p-6 sm:p-8">
-            <div className="flex items-center gap-3 mb-5">
-              <div className="w-11 h-11 rounded-2xl bg-[#00a884] flex items-center justify-center text-white shadow-sm">
-                <ShieldCheck className="w-6 h-6" />
-              </div>
+            <div className="flex items-center gap-3.5 mb-5">
+              <img
+                src="/icon-192.png"
+                alt="Dchat"
+                className="w-12 h-12 rounded-2xl shadow-md ring-2 ring-[#00a884]/20"
+              />
               <div>
                 <h1 className="text-2xl font-bold tracking-tight text-[#111b21] dark:text-[#e9edef]">
                   Dchat
                 </h1>
                 <p className="text-xs text-[#667781] dark:text-[#8696a0]">
-                  Privacy-first email messaging · Zero phone numbers
+                  Privacy-first messaging · Founded by <strong className="text-[#008069] dark:text-[#00a884]">Dangi Brothers</strong>
                 </p>
               </div>
             </div>
@@ -641,18 +643,18 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           </div>
 
           <div className="bg-[#f7f8fa] dark:bg-[#0d161c] border-t border-[#e9edef] dark:border-[#222d34] px-6 py-3.5 text-[11px] text-[#667781] dark:text-[#8696a0] flex items-center justify-between gap-2">
-            <span>Messages burn after delivery</span>
+            <span className="font-medium">© Dangi Brothers · Private &amp; Local-First</span>
             {!isInstalled && onInstallApp ? (
               <button
                 type="button"
                 onClick={onInstallApp}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#00a884] hover:bg-[#008069] text-white font-semibold transition"
+                className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-[#00a884] hover:bg-[#008069] text-white font-semibold transition shadow-sm"
               >
                 <Download className="w-3 h-3" />
                 Install App
               </button>
             ) : (
-              <span>Local-first storage</span>
+              <span className="text-[#00a884] font-medium">Encrypted</span>
             )}
           </div>
         </div>

@@ -131,6 +131,7 @@ export interface ChatThread {
   disappearingTimer: DisappearingTimer;
   pinned?: boolean;
   muted?: boolean;
+  hidden?: boolean;
 }
 
 export interface StatusViewer {

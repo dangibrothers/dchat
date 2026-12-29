@@ -395,6 +395,7 @@ interface SettingsModalProps {
   onClose: () => void;
   isInstalled?: boolean;
   onInstallApp?: () => void;
+  onOpenHiddenVault?: () => void;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -408,6 +409,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
   isInstalled,
   onInstallApp,
+  onOpenHiddenVault,
 }) => {
   const [displayName, setDisplayName] = useState(me.displayName);
   const [about, setAbout] = useState(me.about || '');
@@ -802,12 +804,57 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           <div className="h-px bg-[#e9edef] dark:bg-[#222d34]" />
 
+          {/* Hidden Chats Vault */}
+          {onOpenHiddenVault && (
+            <section className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-[#f0f2f5] dark:bg-[#202c33]">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-[#00a884]/15 text-[#00a884] flex items-center justify-center shrink-0">
+                  <Lock className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-[#111b21] dark:text-[#e9edef]">
+                    Hidden Chats Vault
+                  </p>
+                  <p className="text-[11px] text-[#667781] dark:text-[#8696a0] truncate">
+                    Lock &amp; hide private chats behind a 4-digit PIN
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenHiddenVault();
+                }}
+                className="px-3.5 py-1.5 rounded-full bg-[#008069] hover:bg-[#025144] text-white text-xs font-semibold shrink-0 transition"
+              >
+                Open
+              </button>
+            </section>
+          )}
+
           {/* Privacy Note */}
-          <div className="p-3 rounded-xl bg-[#e7f8f3] dark:bg-[#025144]/30 flex items-start gap-2.5 text-xs text-[#025144] dark:text-[#a6e7d8]">
+          <div className="p-3.5 rounded-2xl bg-[#e7f8f3] dark:bg-[#025144]/30 flex items-start gap-2.5 text-xs text-[#025144] dark:text-[#a6e7d8]">
             <Shield className="w-4 h-4 shrink-0 mt-0.5" />
             <span>
               Android APK builds enable <code>FLAG_SECURE</code> to block screenshots and screen recording across Dchat. EXIF metadata is stripped before photos leave your device.
             </span>
+          </div>
+
+          {/* Founder Company Card */}
+          <div className="p-3.5 rounded-2xl border border-[#e9edef] dark:border-[#222d34] bg-[#f7f8fa] dark:bg-[#0d161c] flex items-center gap-3">
+            <img src="/icon-192.png" alt="Dchat" className="w-10 h-10 rounded-xl shadow-sm shrink-0" />
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-[#111b21] dark:text-[#e9edef]">
+                Dchat
+              </p>
+              <p className="text-xs text-[#667781] dark:text-[#8696a0]">
+                Founded by <strong className="text-[#008069] dark:text-[#00a884]">Dangi Brothers</strong>
+              </p>
+              <p className="text-[10px] text-[#8696a0]">
+                Privacy-first messaging · Zero phone numbers
+              </p>
+            </div>
           </div>
 
           <div className="flex items-center justify-between pt-1">

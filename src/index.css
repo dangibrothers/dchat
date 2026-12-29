@@ -23,33 +23,35 @@
   }
 }
 
-/* Subtle authentic chat wallpaper texture */
+/* Elevated, soft chat wallpaper texture */
 .chat-wallpaper-light {
-  background-color: #efeae2;
-  background-image: radial-gradient(rgba(11, 20, 26, 0.045) 1px, transparent 1px),
-    radial-gradient(rgba(0, 128, 105, 0.03) 1px, transparent 1px);
-  background-size: 24px 24px;
-  background-position: 0 0, 12px 12px;
+  background-color: #ece6dc;
+  background-image:
+    radial-gradient(rgba(0, 128, 105, 0.055) 1px, transparent 1px),
+    radial-gradient(rgba(11, 20, 26, 0.035) 1px, transparent 1px);
+  background-size: 26px 26px;
+  background-position: 0 0, 13px 13px;
 }
 
 .chat-wallpaper-dark {
   background-color: #0b141a;
-  background-image: radial-gradient(rgba(233, 237, 239, 0.035) 1px, transparent 1px),
-    radial-gradient(rgba(0, 168, 132, 0.035) 1px, transparent 1px);
-  background-size: 24px 24px;
-  background-position: 0 0, 12px 12px;
+  background-image:
+    radial-gradient(rgba(0, 168, 132, 0.055) 1px, transparent 1px),
+    radial-gradient(rgba(233, 237, 239, 0.025) 1px, transparent 1px);
+  background-size: 26px 26px;
+  background-position: 0 0, 13px 13px;
 }
 
 /* Clean custom scrollbars */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(134, 150, 160, 0.35);
+  background: rgba(134, 150, 160, 0.3);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
@@ -74,7 +76,16 @@
   }
 }
 .animate-fade-up {
-  animation: fadeSlideUp 0.18s ease-out;
+  animation: fadeSlideUp 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-7px); }
+  40%, 80% { transform: translateX(7px); }
+}
+.animate-shake {
+  animation: shake 0.36s ease-in-out;
 }
 
 @keyframes ringPulse {
@@ -93,12 +104,8 @@
 
 /* Status progress animation */
 @keyframes statusProgress {
-  from {
-    width: 0%;
-  }
-  to {
-    width: 100%;
-  }
+  from { width: 0%; }
+  to { width: 100%; }
 }
 .animate-status-progress {
   animation: statusProgress 5s linear forwards;
@@ -112,18 +119,21 @@
   gap: 10px;
   width: 100%;
   padding: 11px 16px;
-  border-radius: 10px;
+  border-radius: 12px;
   border: 1px solid #d1d7db;
   background: #ffffff;
   color: #1f1f1f;
   font-weight: 600;
   font-size: 14px;
   cursor: pointer;
-  transition: background-color 0.15s ease, box-shadow 0.15s ease;
+  transition: background-color 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
 }
 .gsi-material-button:hover {
   background: #f7f8f9;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+.gsi-material-button:active {
+  transform: scale(0.99);
 }
 .dark .gsi-material-button {
   background: #202c33;

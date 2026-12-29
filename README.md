@@ -1,6 +1,7 @@
 # Dchat — Privacy-First Email Messenger
+**Founded by Dangi Brothers**
 
-Dchat is an email-based, WhatsApp-style private messenger built with **React**, **Tailwind CSS**, **Firebase Auth & Firestore Enterprise (Burn-After-Delivery relay)**, **IndexedDB (local-first)**, **WebRTC P2P calling**, and **Capacitor (Android APK with `FLAG_SECURE`)**.
+Dchat is an email-based, WhatsApp-style private messenger built with **React**, **Tailwind CSS**, **Firebase Auth & Firestore Enterprise (Burn-After-Delivery relay)**, **IndexedDB (local-first)**, **WebRTC P2P calling**, **PWA installability**, **Hidden PIN-Locked Chats**, and **Capacitor (Android APK with `FLAG_SECURE`)**.
 
 ## Strict Privacy Guarantees
 - **No phone number or SIM verification** anywhere in the app.

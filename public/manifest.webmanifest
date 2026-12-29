@@ -1,7 +1,7 @@
 {
   "name": "Dchat — Private Messenger",
   "short_name": "Dchat",
-  "description": "Privacy-first, email-based messaging with Burn-After-Delivery relay, local-first storage, encrypted backups, and private WebRTC calls.",
+  "description": "Dchat by Dangi Brothers — Privacy-first, email-based messaging with Burn-After-Delivery relay, hidden PIN-locked chats, local-first storage, encrypted backups, and WebRTC calls.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
