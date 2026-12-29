@@ -138,7 +138,7 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({ onSend, onCancel }
           <div
             key={i}
             style={{ height: `${Math.max(14, h)}%` }}
-            className="flex-1 min-w-[2px] rounded-full bg-[#00a884] transition-all duration-75"
+            className="flex-1 min-w-[2px] rounded-full dc-bg-primary transition-all duration-75"
           />
         ))}
       </div>
@@ -147,7 +147,7 @@ export const VoiceRecorder: React.FC<VoiceRecorderProps> = ({ onSend, onCancel }
         type="button"
         onClick={stopAndSend}
         aria-label="Send voice note"
-        className="w-9 h-9 rounded-full bg-[#00a884] hover:bg-[#008069] text-white flex items-center justify-center shrink-0 transition"
+        className="w-9 h-9 rounded-full dc-bg-primary text-white flex items-center justify-center shrink-0 transition active:scale-95"
       >
         <Send className="w-4 h-4" />
       </button>
@@ -215,8 +215,8 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
         aria-label={playing ? 'Pause voice note' : 'Play voice note'}
         className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition ${
           isOwn
-            ? 'bg-[#008069] text-white'
-            : 'bg-[#00a884] text-white'
+            ? 'dc-bg-dark text-white'
+            : 'dc-bg-primary text-white'
         }`}
       >
         {playing ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
@@ -245,7 +245,7 @@ export const VoicePlayer: React.FC<VoicePlayerProps> = ({
                   active
                     ? 'bg-[#53bdeb]'
                     : isOwn
-                      ? 'bg-[#008069]/35 dark:bg-white/30'
+                      ? 'bg-black/20 dark:bg-white/30'
                       : 'bg-[#8696a0]/45'
                 }`}
               />

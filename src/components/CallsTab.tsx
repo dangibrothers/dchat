@@ -56,14 +56,14 @@ export const CallsTab: React.FC<CallsTabProps> = ({
 
       {calls.length === 0 ? (
         <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
-          <div className="w-16 h-16 rounded-full bg-[#00a884]/15 text-[#00a884] flex items-center justify-center mb-4">
+          <div className="w-16 h-16 rounded-full dc-bg-soft dc-text-primary flex items-center justify-center mb-4">
             <Phone className="w-7 h-7" />
           </div>
           <p className="text-sm font-semibold text-[#111b21] dark:text-[#e9edef]">
             No calls yet
           </p>
           <p className="text-xs text-[#667781] dark:text-[#8696a0] mt-1 max-w-xs">
-            Start a private peer-to-peer audio or video call with any accepted friend.
+            Start a private audio or video call with any accepted friend.
           </p>
         </div>
       ) : (
@@ -91,9 +91,9 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                     {missed ? (
                       <PhoneMissed className="w-3.5 h-3.5 text-red-500 shrink-0" />
                     ) : c.direction === 'incoming' ? (
-                      <PhoneIncoming className="w-3.5 h-3.5 text-[#00a884] shrink-0" />
+                      <PhoneIncoming className="w-3.5 h-3.5 dc-text-primary shrink-0" />
                     ) : (
-                      <PhoneOutgoing className="w-3.5 h-3.5 text-[#00a884] shrink-0" />
+                      <PhoneOutgoing className="w-3.5 h-3.5 dc-text-primary shrink-0" />
                     )}
                     <span className="truncate">
                       {formatChatListTime(c.timestamp)}, {formatTime(c.timestamp)}
@@ -106,7 +106,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                     type="button"
                     onClick={() => onStartCall(contact, 'audio')}
                     aria-label="Audio call"
-                    className="p-2 rounded-full text-[#008069] dark:text-[#00a884] hover:bg-[#00a884]/10 transition"
+                    className="p-2 rounded-full dc-text-dark hover:bg-black/5 dark:hover:bg-white/10 transition"
                   >
                     <Phone className="w-4 h-4" />
                   </button>
@@ -114,7 +114,7 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                     type="button"
                     onClick={() => onStartCall(contact, 'video')}
                     aria-label="Video call"
-                    className="p-2 rounded-full text-[#008069] dark:text-[#00a884] hover:bg-[#00a884]/10 transition"
+                    className="p-2 rounded-full dc-text-dark hover:bg-black/5 dark:hover:bg-white/10 transition"
                   >
                     <Video className="w-4 h-4" />
                   </button>
@@ -149,14 +149,14 @@ export const CallsTab: React.FC<CallsTabProps> = ({
                   <button
                     type="button"
                     onClick={() => onStartCall(peer, 'audio')}
-                    className="p-2 rounded-full text-[#00a884] hover:bg-[#00a884]/10"
+                    className="p-2 rounded-full dc-text-primary hover:bg-black/5 dark:hover:bg-white/10"
                   >
                     <Phone className="w-4 h-4" />
                   </button>
                   <button
                     type="button"
                     onClick={() => onStartCall(peer, 'video')}
-                    className="p-2 rounded-full text-[#00a884] hover:bg-[#00a884]/10"
+                    className="p-2 rounded-full dc-text-primary hover:bg-black/5 dark:hover:bg-white/10"
                   >
                     <Video className="w-4 h-4" />
                   </button>

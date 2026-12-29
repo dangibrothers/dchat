@@ -11,6 +11,7 @@ import {
   MessageSquare,
   Moon,
   MoreVertical,
+  Palette,
   Phone,
   Pin,
   Search,
@@ -83,6 +84,7 @@ import {
   ForwardModal,
   NewGroupModal,
   SettingsModal,
+  ThemePickerModal,
   ViewOnceModal,
 } from './components/Modals';
 import { StatusTab } from './components/StatusTab';
@@ -157,6 +159,7 @@ export default function App() {
 
   // Modals & menus
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
+  const [themeOpen, setThemeOpen] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
   const [newGroupOpen, setNewGroupOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -974,7 +977,17 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-0.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setThemeOpen(true)}
+              aria-label="Themes"
+              title="10 Messenger themes"
+              className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-white/15 md:hover:bg-black/5 dark:hover:bg-white/10 transition active:scale-90"
+            >
+              <Palette className="w-[18px] h-[18px]" />
+            </button>
+
             <button
               type="button"
               onClick={() => {
@@ -1020,6 +1033,19 @@ export default function App() {
 
               {headerMenuOpen && (
                 <div className="absolute right-0 top-11 w-56 rounded-2xl bg-white dark:bg-[#233138] text-[#111b21] dark:text-[#e9edef] shadow-2xl border border-[#e9edef] dark:border-[#2a3942] p-1.5 z-40 text-sm animate-fade-up space-y-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      setThemeOpen(true);
+                    }}
+                    className="w-full px-2.5 py-2 rounded-xl flex items-center gap-3 hover:bg-[#f0f2f5] dark:hover:bg-[#182229] text-left transition"
+                  >
+                    <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-pink-500 to-orange-400 text-white flex items-center justify-center shadow-sm">
+                      <Palette className="w-4 h-4" />
+                    </span>
+                    <span className="font-medium">Themes (10)</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -1561,6 +1587,16 @@ export default function App() {
             setPendingHideChatId(null);
             setVaultOpen(false);
           }}
+        />
+      )}
+
+      {themeOpen && (
+        <ThemePickerModal
+          accentTheme={accentTheme}
+          darkMode={darkMode}
+          onChangeTheme={setAccentTheme}
+          onToggleDark={() => setDarkMode((d) => !d)}
+          onClose={() => setThemeOpen(false)}
         />
       )}
 

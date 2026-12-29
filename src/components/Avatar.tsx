@@ -28,7 +28,7 @@ export const Avatar: React.FC<AvatarProps> = ({
 }) => {
   const ringClass =
     ring === 'unseen'
-      ? 'ring-2 ring-[#00a884] ring-offset-2 ring-offset-white dark:ring-offset-[#111b21]'
+      ? 'ring-2 ring-[var(--dc-primary)] ring-offset-2 ring-offset-white dark:ring-offset-[#111b21]'
       : ring === 'seen'
         ? 'ring-2 ring-[#8696a0]/50 ring-offset-2 ring-offset-white dark:ring-offset-[#111b21]'
         : '';
@@ -50,7 +50,7 @@ export const Avatar: React.FC<AvatarProps> = ({
         </div>
       )}
       {online && (
-        <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-[#00a884] border-2 border-white dark:border-[#111b21]" />
+        <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full dc-bg-primary border-2 border-white dark:border-[#111b21]" />
       )}
     </div>
   );

@@ -338,14 +338,19 @@ export const CallOverlay: React.FC<CallOverlayProps> = ({
           <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/80 to-transparent pointer-events-none" />
         </div>
       ) : (
-        <div className="absolute inset-0 bg-gradient-to-b from-[#025144] via-[#0b141a] to-[#0b141a]" />
+        <div
+          className="absolute inset-0"
+          style={{
+            background: 'linear-gradient(to bottom, var(--dc-deep), #0b141a 55%, #0b141a 100%)',
+          }}
+        />
       )}
 
       {/* Top Caller Info */}
       <div className="relative z-10 flex flex-col items-center pt-16 sm:pt-20 px-6 text-center">
         <div className="relative">
           {status === 'ringing' && (
-            <div className="absolute inset-0 rounded-full bg-[#00a884] animate-ring-pulse" />
+            <div className="absolute inset-0 rounded-full dc-bg-primary animate-ring-pulse" />
           )}
           <Avatar src={peerPhoto} name={peerName} size="xl" className="relative z-10 shadow-2xl" />
         </div>
@@ -377,7 +382,7 @@ export const CallOverlay: React.FC<CallOverlayProps> = ({
               type="button"
               onClick={handleAnswer}
               aria-label="Accept call"
-              className="w-16 h-16 rounded-full bg-[#00a884] hover:bg-[#008069] flex items-center justify-center shadow-lg transition"
+              className="w-16 h-16 rounded-full dc-bg-primary flex items-center justify-center shadow-lg transition active:scale-95"
             >
               <Phone className="w-7 h-7" />
             </button>

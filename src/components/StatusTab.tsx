@@ -155,7 +155,7 @@ export const StatusTab: React.FC<StatusTabProps> = ({
             ring={myStatuses.length > 0 ? 'unseen' : 'none'}
           />
           {myStatuses.length === 0 && (
-            <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-[#00a884] text-white flex items-center justify-center border-2 border-white dark:border-[#111b21]">
+            <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full dc-bg-primary text-white flex items-center justify-center border-2 border-white dark:border-[#111b21]">
               <Plus className="w-3 h-3" />
             </span>
           )}
@@ -188,13 +188,13 @@ export const StatusTab: React.FC<StatusTabProps> = ({
               setComposerOpen(true);
             }}
             aria-label="New text status"
-            className="p-2 rounded-full text-[#008069] dark:text-[#00a884] hover:bg-[#00a884]/10 transition"
+            className="p-2 rounded-full dc-text-dark hover:bg-black/5 dark:hover:bg-white/10 transition"
           >
             <Type className="w-4 h-4" />
           </button>
           <label
             aria-label="New photo status"
-            className="p-2 rounded-full text-[#008069] dark:text-[#00a884] hover:bg-[#00a884]/10 transition cursor-pointer"
+            className="p-2 rounded-full dc-text-dark hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer"
           >
             <ImageIcon className="w-4 h-4" />
             <input
@@ -206,7 +206,7 @@ export const StatusTab: React.FC<StatusTabProps> = ({
           </label>
           <label
             aria-label="New video status"
-            className="p-2 rounded-full text-[#008069] dark:text-[#00a884] hover:bg-[#00a884]/10 transition cursor-pointer"
+            className="p-2 rounded-full dc-text-dark hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer"
           >
             <Video className="w-4 h-4" />
             <input
@@ -234,7 +234,7 @@ export const StatusTab: React.FC<StatusTabProps> = ({
 
       {friendGroups.length === 0 ? (
         <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
-          <div className="w-16 h-16 rounded-full bg-[#00a884]/15 text-[#00a884] flex items-center justify-center mb-4">
+          <div className="w-16 h-16 rounded-full dc-bg-soft dc-text-primary flex items-center justify-center mb-4">
             <Eye className="w-7 h-7" />
           </div>
           <p className="text-sm font-semibold text-[#111b21] dark:text-[#e9edef]">

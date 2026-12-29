@@ -262,7 +262,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
               {thread.name}
             </h2>
             {thread.hidden && (
-              <Lock className="w-3.5 h-3.5 text-[#00a884] shrink-0" aria-label="Hidden chat" />
+              <Lock className="w-3.5 h-3.5 dc-text-primary shrink-0" aria-label="Hidden chat" />
             )}
             {thread.pinned && (
               <Pin className="w-3 h-3 text-[#8696a0] shrink-0" aria-label="Pinned chat" />
@@ -271,7 +271,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
               <BellOff className="w-3 h-3 text-[#8696a0] shrink-0" aria-label="Muted chat" />
             )}
             {thread.disappearingTimer > 0 && (
-              <Timer className="w-3.5 h-3.5 text-[#00a884] shrink-0" aria-label="Disappearing messages on" />
+              <Timer className="w-3.5 h-3.5 dc-text-primary shrink-0" aria-label="Disappearing messages on" />
             )}
           </div>
           <p className="text-[11px] truncate text-[#667781] dark:text-[#8696a0]">
@@ -339,9 +339,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 className="w-full px-4 py-2.5 flex items-center gap-3 text-[#111b21] dark:text-[#e9edef] hover:bg-[#f0f2f5] dark:hover:bg-[#182229] text-left"
               >
                 {thread.hidden ? (
-                  <Eye className="w-4 h-4 text-[#00a884]" />
+                  <Eye className="w-4 h-4 dc-text-primary" />
                 ) : (
-                  <EyeOff className="w-4 h-4 text-[#00a884]" />
+                  <EyeOff className="w-4 h-4 dc-text-primary" />
                 )}
                 <span>{thread.hidden ? 'Unhide chat' : 'Hide chat'}</span>
               </button>
@@ -353,7 +353,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 }}
                 className="w-full px-4 py-2.5 flex items-center gap-3 text-[#111b21] dark:text-[#e9edef] hover:bg-[#f0f2f5] dark:hover:bg-[#182229] text-left"
               >
-                <Pin className="w-4 h-4 text-[#00a884]" />
+                <Pin className="w-4 h-4 dc-text-primary" />
                 <span>{thread.pinned ? 'Unpin chat' : 'Pin chat'}</span>
               </button>
               <button
@@ -365,7 +365,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 className="w-full px-4 py-2.5 flex items-center gap-3 text-[#111b21] dark:text-[#e9edef] hover:bg-[#f0f2f5] dark:hover:bg-[#182229] text-left"
               >
                 {thread.muted ? (
-                  <Bell className="w-4 h-4 text-[#00a884]" />
+                  <Bell className="w-4 h-4 dc-text-primary" />
                 ) : (
                   <BellOff className="w-4 h-4 text-[#8696a0]" />
                 )}
@@ -379,7 +379,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 }}
                 className="w-full px-4 py-2.5 flex items-center gap-3 text-[#111b21] dark:text-[#e9edef] hover:bg-[#f0f2f5] dark:hover:bg-[#182229] text-left"
               >
-                <Timer className="w-4 h-4 text-[#00a884]" />
+                <Timer className="w-4 h-4 dc-text-primary" />
                 <span>Disappearing: {formatTimerLabel(thread.disappearingTimer)}</span>
               </button>
               {!thread.isGroup && (
@@ -429,7 +429,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 >
                   <span>{opt.label}</span>
                   {thread.disappearingTimer === opt.value && (
-                    <Check className="w-4 h-4 text-[#00a884]" />
+                    <Check className="w-4 h-4 dc-text-primary" />
                   )}
                 </button>
               ))}
@@ -485,7 +485,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 >
                   {/* Group sender name */}
                   {thread.isGroup && !isOwn && (
-                    <p className="text-[11px] font-semibold text-[#008069] dark:text-[#00a884] mb-0.5">
+                    <p className="text-[11px] font-semibold dc-text-dark mb-0.5">
                       {msg.senderName}
                     </p>
                   )}
@@ -498,8 +498,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
                   {/* Quoted Reply */}
                   {msg.replyTo && !msg.deletedForEveryone && (
-                    <div className="mb-1.5 pl-2.5 pr-2 py-1 rounded-lg border-l-4 border-[#00a884] bg-black/5 dark:bg-black/20 text-xs">
-                      <p className="font-semibold text-[#008069] dark:text-[#00a884] truncate">
+                    <div className="mb-1.5 pl-2.5 pr-2 py-1 rounded-lg border-l-4 dc-border-primary bg-black/5 dark:bg-black/20 text-xs">
+                      <p className="font-semibold dc-text-dark truncate">
                         {msg.replyTo.senderName}
                       </p>
                       <p className="text-[#54656f] dark:text-[#aebac1] truncate">
@@ -521,7 +521,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                       className={`flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold ${
                         msg.viewOnceOpened
                           ? 'bg-black/5 dark:bg-white/5 text-[#8696a0] italic cursor-default'
-                          : 'bg-[#00a884]/15 text-[#008069] dark:text-[#00a884] hover:bg-[#00a884]/25'
+                          : 'dc-bg-soft dc-text-dark hover:opacity-85 transition'
                       }`}
                     >
                       <EyeOff className="w-4 h-4" />
@@ -552,7 +552,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                       download={msg.fileName || 'document'}
                       className="flex items-center gap-2.5 p-2 rounded-lg bg-black/5 dark:bg-black/20 hover:bg-black/10 transition mb-1"
                     >
-                      <FileText className="w-7 h-7 text-[#00a884] shrink-0" />
+                      <FileText className="w-7 h-7 dc-text-primary shrink-0" />
                       <div className="min-w-0">
                         <p className="text-xs font-semibold truncate max-w-[180px]">
                           {msg.fileName || 'Document'}
@@ -571,7 +571,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                   {/* Time + Edited + Ticks */}
                   <div className="flex items-center justify-end gap-1 mt-0.5 text-[10px] text-[#667781] dark:text-[#aebac1]">
                     {msg.edited && !msg.deletedForEveryone && <span>edited</span>}
-                    {msg.expiresAt && <Timer className="w-2.5 h-2.5 text-[#00a884]" />}
+                    {msg.expiresAt && <Timer className="w-2.5 h-2.5 dc-text-primary" />}
                     <span className="tabular-nums">{formatTime(msg.timestamp)}</span>
                     {renderTick(msg)}
                   </div>
@@ -702,8 +702,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       {/* Reply / Edit Banner */}
       {(replyTo || editingMsg) && (
         <div className="px-4 py-2 bg-[#f0f2f5] dark:bg-[#202c33] border-t border-[#e9edef] dark:border-[#222d34] flex items-center gap-3">
-          <div className="flex-1 pl-3 border-l-4 border-[#00a884] min-w-0">
-            <p className="text-xs font-semibold text-[#008069] dark:text-[#00a884]">
+          <div className="flex-1 pl-3 border-l-4 dc-border-primary min-w-0">
+            <p className="text-xs font-semibold dc-text-dark">
               {editingMsg ? 'Editing message' : replyTo?.senderName}
             </p>
             <p className="text-xs text-[#667781] dark:text-[#8696a0] truncate">

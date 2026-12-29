@@ -1,10 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import {
+  applyActionCode,
+  confirmPasswordReset,
   createUserWithEmailAndPassword,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
+  verifyPasswordResetCode,
   type User,
 } from 'firebase/auth';
 import {
@@ -77,6 +80,15 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [loading, setLoading] = useState(false);
   const [showOpenInBrowser, setShowOpenInBrowser] = useState(false);
 
+  // In-app Firebase email action link handling (?mode=resetPassword|verifyEmail&oobCode=...)
+  const [actionMode, setActionMode] = useState<'none' | 'resetPassword' | 'verifyEmail'>('none');
+  const [actionCode, setActionCode] = useState('');
+  const [actionEmail, setActionEmail] = useState('');
+  const [actionState, setActionState] = useState<'checking' | 'ready' | 'done' | 'invalid'>('checking');
+  const [actionError, setActionError] = useState('');
+  const [newResetPassword, setNewResetPassword] = useState('');
+  const [confirmResetPassword, setConfirmResetPassword] = useState('');
+
   // Profile onboarding state
   const [displayName, setDisplayName] = useState('');
   const [username, setUsername] = useState('');
@@ -93,7 +105,53 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     if (typeof window !== 'undefined' && window.self !== window.top) {
       setShowOpenInBrowser(true);
     }
+
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const qMode = params.get('mode');
+      const oob = params.get('oobCode');
+      if (oob && (qMode === 'resetPassword' || qMode === 'verifyEmail')) {
+        setActionMode(qMode);
+        setActionCode(oob);
+        setActionState('checking');
+        if (qMode === 'resetPassword') {
+          verifyPasswordResetCode(auth, oob)
+            .then((resolvedEmail) => {
+              setActionEmail(resolvedEmail);
+              setActionState('ready');
+            })
+            .catch(() => {
+              setActionState('invalid');
+              setActionError('This password reset link has expired or has already been used.');
+            });
+        } else {
+          applyActionCode(auth, oob)
+            .then(() => {
+              setActionState('done');
+            })
+            .catch(() => {
+              setActionState('invalid');
+              setActionError('This verification link has expired or has already been used.');
+            });
+        }
+      }
+    }
   }, []);
+
+  const clearActionParams = () => {
+    if (typeof window !== 'undefined') {
+      const clean = new URL(window.location.href);
+      clean.searchParams.delete('mode');
+      clean.searchParams.delete('oobCode');
+      clean.searchParams.delete('apiKey');
+      clean.searchParams.delete('lang');
+      clean.searchParams.delete('continueUrl');
+      window.history.replaceState({}, '', clean.pathname + clean.search + clean.hash);
+    }
+    setActionMode('none');
+    setActionCode('');
+    setActionError('');
+  };
 
   useEffect(() => {
     if (firebaseUser && needsProfile) {
@@ -105,6 +163,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   }, [firebaseUser, needsProfile]);
 
   const standaloneUrl = typeof window !== 'undefined' ? window.location.href : '';
+
+  const getContinueSettings = () =>
+    typeof window !== 'undefined' ? { url: window.location.origin } : undefined;
 
   const handleGoogleSignIn = async () => {
     setError('');
@@ -143,9 +204,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     if (mode === 'reset') {
       setLoading(true);
       try {
-        await sendPasswordResetEmail(auth, trimmedEmail);
+        await sendPasswordResetEmail(auth, trimmedEmail, getContinueSettings());
         setNotice(
-          `Password reset link sent to ${trimmedEmail}. Check your inbox (and spam folder).`
+          `Fresh password reset link sent to ${trimmedEmail}. Open the newest email right away (previous links expire automatically).`
         );
       } catch (err: unknown) {
         setError(err instanceof Error ? err.message : 'Could not send reset email.');
@@ -169,7 +230,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     try {
       if (mode === 'signup') {
         const cred = await createUserWithEmailAndPassword(auth, trimmedEmail, password);
-        sendEmailVerification(cred.user).catch(() => {});
+        sendEmailVerification(cred.user, getContinueSettings()).catch(() => {});
         setNotice('Account created! A verification email has been sent.');
       } else {
         await signInWithEmailAndPassword(auth, trimmedEmail, password);
@@ -178,7 +239,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       const msg = (err as { code?: string; message?: string })?.code || '';
       if (msg === 'auth/operation-not-allowed') {
         setError(
-          'Email/Password sign-in is not enabled yet in Firebase Console. Use "Continue with Google" below or enable Email/Password under Authentication → Sign-in method.'
+          'Email/Password sign-in is not enabled yet. Please use "Sign in with Google".'
         );
       } else if (msg === 'auth/invalid-credential' || msg === 'auth/wrong-password') {
         setError('Incorrect email or password.');
@@ -248,6 +309,182 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       setLoading(false);
     }
   };
+
+  // Step 0: In-app Password Reset / Email Verification Link Handler
+  if (actionMode !== 'none') {
+    return (
+      <div className="h-full overflow-y-auto bg-[#f0f2f5] dark:bg-[#0b141a] flex items-center justify-center p-4">
+        <div className="w-full max-w-md bg-white dark:bg-[#111b21] rounded-3xl shadow-2xl border border-[#e9edef] dark:border-[#222d34] overflow-hidden animate-fade-up">
+          <div className="px-6 py-5 dc-bg-gradient text-white flex items-center gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center shrink-0">
+              {actionMode === 'resetPassword' ? <Lock className="w-5 h-5" /> : <Mail className="w-5 h-5" />}
+            </div>
+            <div>
+              <h1 className="text-lg font-bold leading-tight">
+                {actionMode === 'resetPassword' ? 'Reset password' : 'Verify email'}
+              </h1>
+              <p className="text-[11px] text-white/85">Dchat · Dangi Brothers</p>
+            </div>
+          </div>
+
+          <div className="p-6 space-y-4">
+            {actionState === 'checking' && (
+              <p className="text-sm text-center text-[#667781] dark:text-[#8696a0] py-4">
+                Checking your link…
+              </p>
+            )}
+
+            {actionState === 'ready' && actionMode === 'resetPassword' && (
+              <form
+                className="space-y-3.5"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setActionError('');
+                  if (newResetPassword.length < 6) {
+                    setActionError('Password must be at least 6 characters.');
+                    return;
+                  }
+                  if (newResetPassword !== confirmResetPassword) {
+                    setActionError('Passwords do not match.');
+                    return;
+                  }
+                  setLoading(true);
+                  try {
+                    await confirmPasswordReset(auth, actionCode, newResetPassword);
+                    setNotice('Password updated! You can now sign in with your new password.');
+                    setMode('login');
+                    clearActionParams();
+                  } catch {
+                    setActionState('invalid');
+                    setActionError('This reset link expired or was already used. Request a fresh one below.');
+                  } finally {
+                    setLoading(false);
+                  }
+                }}
+              >
+                <p className="text-xs text-[#667781] dark:text-[#8696a0]">
+                  Set a new password for <strong className="text-[#111b21] dark:text-[#e9edef]">{actionEmail}</strong>.
+                </p>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={newResetPassword}
+                  onChange={(e) => setNewResetPassword(e.target.value)}
+                  placeholder="New password (min 6 chars)"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] border border-transparent focus:border-[var(--dc-primary)] focus:outline-none"
+                />
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={confirmResetPassword}
+                  onChange={(e) => setConfirmResetPassword(e.target.value)}
+                  placeholder="Confirm new password"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] border border-transparent focus:border-[var(--dc-primary)] focus:outline-none"
+                />
+                {actionError && (
+                  <div role="alert" className="text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 rounded-lg px-3 py-2">
+                    {actionError}
+                  </div>
+                )}
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-2.5 rounded-xl dc-bg-primary text-white font-semibold text-sm disabled:opacity-60 transition"
+                >
+                  {loading ? 'Saving…' : 'Save new password'}
+                </button>
+              </form>
+            )}
+
+            {actionState === 'done' && (
+              <div className="text-center space-y-3 py-2">
+                <div className="w-12 h-12 mx-auto rounded-2xl dc-bg-soft dc-text-primary flex items-center justify-center">
+                  <CheckCircle2 className="w-6 h-6" />
+                </div>
+                <p className="text-sm font-semibold text-[#111b21] dark:text-[#e9edef]">
+                  Email verified!
+                </p>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (auth.currentUser) {
+                      await auth.currentUser.reload().catch(() => {});
+                      await auth.currentUser.getIdToken(true).catch(() => {});
+                    }
+                    clearActionParams();
+                    window.location.reload();
+                  }}
+                  className="w-full py-2.5 rounded-xl dc-bg-primary text-white font-semibold text-sm transition"
+                >
+                  Continue to Dchat
+                </button>
+              </div>
+            )}
+
+            {actionState === 'invalid' && (
+              <div className="space-y-3">
+                <div role="alert" className="text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 rounded-xl px-3.5 py-2.5">
+                  {actionError || 'This link has expired or has already been used.'}
+                </div>
+                {actionMode === 'resetPassword' && (
+                  <form
+                    className="space-y-2.5"
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const clean = email.trim().toLowerCase();
+                      if (!isValidEmail(clean)) {
+                        setActionError('Please enter your valid email address.');
+                        return;
+                      }
+                      setLoading(true);
+                      try {
+                        await sendPasswordResetEmail(auth, clean, getContinueSettings());
+                        setNotice(`Fresh reset link sent to ${clean}. Open the newest email right away.`);
+                        setMode('login');
+                        clearActionParams();
+                      } catch (err) {
+                        setActionError(err instanceof Error ? err.message : 'Could not send reset email.');
+                      } finally {
+                        setLoading(false);
+                      }
+                    }}
+                  >
+                    <input
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="Enter your email"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] border border-transparent focus:border-[var(--dc-primary)] focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={loading}
+                      className="w-full py-2.5 rounded-xl dc-bg-primary text-white font-semibold text-sm disabled:opacity-60 transition"
+                    >
+                      {loading ? 'Sending…' : 'Send new reset link'}
+                    </button>
+                  </form>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode(actionMode === 'resetPassword' ? 'reset' : 'login');
+                    clearActionParams();
+                  }}
+                  className="w-full py-2 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] text-xs font-semibold"
+                >
+                  Back to Sign in
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   // Step 1b: Email Verification Gate (required by Firestore security rules)
   if (firebaseUser && !firebaseUser.emailVerified) {

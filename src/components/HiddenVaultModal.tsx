@@ -185,7 +185,7 @@ export const HiddenVaultModal: React.FC<HiddenVaultModalProps> = ({
           <div className="p-4 space-y-3 max-h-[65vh] overflow-y-auto">
             {hiddenThreads.length === 0 ? (
               <div className="py-10 text-center space-y-2">
-                <div className="w-14 h-14 mx-auto rounded-2xl bg-[#00a884]/12 text-[#00a884] flex items-center justify-center">
+                <div className="w-14 h-14 mx-auto rounded-2xl dc-bg-soft dc-text-primary flex items-center justify-center">
                   <EyeOff className="w-6 h-6" />
                 </div>
                 <p className="text-sm font-semibold text-[#111b21] dark:text-[#e9edef]">
@@ -222,7 +222,7 @@ export const HiddenVaultModal: React.FC<HiddenVaultModalProps> = ({
                             {t.lastMessageText || 'Hidden conversation'}
                           </p>
                           {t.unreadCount > 0 && (
-                            <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#00a884] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                            <span className="min-w-[18px] h-[18px] px-1 rounded-full dc-bg-primary text-white text-[10px] font-bold flex items-center justify-center shrink-0">
                               {t.unreadCount}
                             </span>
                           )}
@@ -234,7 +234,7 @@ export const HiddenVaultModal: React.FC<HiddenVaultModalProps> = ({
                       onClick={() => onUnhideChat(t.chatId)}
                       title="Unhide chat"
                       aria-label="Unhide chat"
-                      className="p-2 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-[#008069] dark:text-[#00a884] hover:bg-[#00a884]/15 transition shrink-0"
+                      className="p-2 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] dc-text-dark hover:opacity-80 transition shrink-0"
                     >
                       <Eye className="w-4 h-4" />
                     </button>
@@ -251,7 +251,7 @@ export const HiddenVaultModal: React.FC<HiddenVaultModalProps> = ({
                   setError('');
                   setStep('create');
                 }}
-                className="font-semibold text-[#008069] dark:text-[#00a884] hover:underline"
+                className="font-semibold dc-text-dark hover:underline"
               >
                 Change PIN
               </button>
@@ -266,7 +266,7 @@ export const HiddenVaultModal: React.FC<HiddenVaultModalProps> = ({
                   key={idx}
                   className={`w-4 h-4 rounded-full transition-all duration-150 ${
                     idx < digits.length
-                      ? 'bg-[#00a884] scale-110 shadow-sm'
+                      ? 'dc-bg-primary scale-110 shadow-sm'
                       : 'bg-[#dfe5e7] dark:bg-[#2a3942]'
                   }`}
                 />
@@ -287,7 +287,7 @@ export const HiddenVaultModal: React.FC<HiddenVaultModalProps> = ({
                   key={d}
                   type="button"
                   onClick={() => pressDigit(d)}
-                  className="h-14 rounded-2xl bg-[#f0f2f5] dark:bg-[#202c33] hover:bg-[#00a884]/15 active:scale-95 text-lg font-semibold text-[#111b21] dark:text-[#e9edef] transition"
+                  className="h-14 rounded-2xl bg-[#f0f2f5] dark:bg-[#202c33] hover:bg-black/5 dark:hover:bg-white/10 active:scale-95 text-lg font-semibold text-[#111b21] dark:text-[#e9edef] transition"
                 >
                   {d}
                 </button>
@@ -296,7 +296,7 @@ export const HiddenVaultModal: React.FC<HiddenVaultModalProps> = ({
               <button
                 type="button"
                 onClick={() => pressDigit('0')}
-                className="h-14 rounded-2xl bg-[#f0f2f5] dark:bg-[#202c33] hover:bg-[#00a884]/15 active:scale-95 text-lg font-semibold text-[#111b21] dark:text-[#e9edef] transition"
+                className="h-14 rounded-2xl bg-[#f0f2f5] dark:bg-[#202c33] hover:bg-black/5 dark:hover:bg-white/10 active:scale-95 text-lg font-semibold text-[#111b21] dark:text-[#e9edef] transition"
               >
                 0
               </button>

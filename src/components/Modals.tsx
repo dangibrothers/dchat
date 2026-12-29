@@ -119,7 +119,7 @@ export const FindFriendModal: React.FC<FindFriendModalProps> = ({
   return (
     <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
       <div className="w-full max-w-md max-h-[85vh] flex flex-col bg-white dark:bg-[#111b21] rounded-2xl shadow-2xl border border-[#e9edef] dark:border-[#222d34] overflow-hidden animate-fade-up">
-        <div className="px-5 py-4 bg-[#008069] dark:bg-[#202c33] text-white flex items-center justify-between">
+        <div className="px-5 py-4 dc-bg-gradient dark:bg-none dark:bg-[#202c33] text-white flex items-center justify-between">
           <div>
             <h2 className="font-semibold text-base">Add Friend</h2>
             <p className="text-[11px] text-white/80">@username or email</p>
@@ -138,13 +138,13 @@ export const FindFriendModal: React.FC<FindFriendModalProps> = ({
                 value={queryText}
                 onChange={(e) => setQueryText(e.target.value)}
                 placeholder="@username or email"
-                className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] focus:outline-none focus:ring-2 focus:ring-[#00a884]"
+                className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] border border-transparent focus:border-[var(--dc-primary)] focus:outline-none"
               />
             </div>
             <button
               type="submit"
               disabled={searching}
-              className="px-4 py-2.5 rounded-xl bg-[#00a884] hover:bg-[#008069] text-white text-sm font-semibold disabled:opacity-60"
+              className="px-4 py-2.5 rounded-xl dc-bg-primary text-white text-sm font-semibold disabled:opacity-60 transition active:scale-95"
             >
               {searching ? '…' : 'Search'}
             </button>
@@ -156,7 +156,7 @@ export const FindFriendModal: React.FC<FindFriendModalProps> = ({
             </div>
           )}
           {msg && (
-            <div className="text-xs text-[#008069] dark:text-[#00a884] bg-[#e7f8f3] dark:bg-[#025144]/40 rounded-lg px-3 py-2">
+            <div className="text-xs dc-text-dark dc-bg-soft rounded-lg px-3 py-2">
               {msg}
             </div>
           )}
@@ -186,17 +186,17 @@ export const FindFriendModal: React.FC<FindFriendModalProps> = ({
                     if (f) onStartChatWithFriend(f);
                     onClose();
                   }}
-                  className="px-3 py-1.5 rounded-lg bg-[#00a884] text-white text-xs font-semibold"
+                  className="px-3 py-1.5 rounded-lg dc-bg-primary text-white text-xs font-semibold"
                 >
                   Chat
                 </button>
               ) : isOutgoingPending ? (
-                <span className="text-xs text-[#00a884] font-medium">Pending</span>
+                <span className="text-xs dc-text-primary font-medium">Pending</span>
               ) : (
                 <button
                   type="button"
                   onClick={() => handleSendRequest(result)}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#00a884] hover:bg-[#008069] text-white text-xs font-semibold"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg dc-bg-primary text-white text-xs font-semibold transition active:scale-95"
                 >
                   <UserPlus className="w-3.5 h-3.5" />
                   Request
@@ -230,7 +230,7 @@ export const FindFriendModal: React.FC<FindFriendModalProps> = ({
                       type="button"
                       onClick={() => acceptFriendRequest(req)}
                       aria-label="Accept request"
-                      className="p-2 rounded-full bg-[#00a884] text-white hover:bg-[#008069]"
+                      className="p-2 rounded-full dc-bg-primary text-white transition active:scale-90"
                     >
                       <Check className="w-4 h-4" />
                     </button>
@@ -273,7 +273,7 @@ export const FindFriendModal: React.FC<FindFriendModalProps> = ({
                       </p>
                       <p className="text-xs text-[#667781] dark:text-[#8696a0]">@{f.username}</p>
                     </div>
-                    <UserCheck className="w-4 h-4 text-[#00a884]" />
+                    <UserCheck className="w-4 h-4 dc-text-primary" />
                   </button>
                 ))}
             </div>
@@ -315,7 +315,7 @@ export const NewGroupModal: React.FC<NewGroupModalProps> = ({ friends, onCreate,
   return (
     <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-white dark:bg-[#111b21] rounded-2xl shadow-2xl border border-[#e9edef] dark:border-[#222d34] overflow-hidden animate-fade-up">
-        <div className="px-5 py-4 bg-[#008069] dark:bg-[#202c33] text-white flex items-center justify-between">
+        <div className="px-5 py-4 dc-bg-gradient dark:bg-none dark:bg-[#202c33] text-white flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Users className="w-5 h-5" />
             <h2 className="font-semibold text-base">New Group Chat</h2>
@@ -333,7 +333,7 @@ export const NewGroupModal: React.FC<NewGroupModalProps> = ({ friends, onCreate,
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Group name"
-            className="w-full px-3.5 py-2.5 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] focus:outline-none focus:ring-2 focus:ring-[#00a884]"
+            className="w-full px-3.5 py-2.5 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] border border-transparent focus:border-[var(--dc-primary)] focus:outline-none"
           />
 
           <div className="max-h-56 overflow-y-auto space-y-1">
@@ -348,7 +348,7 @@ export const NewGroupModal: React.FC<NewGroupModalProps> = ({ friends, onCreate,
                     onClick={() => toggle(f.uid)}
                     className={`w-full flex items-center gap-3 p-2.5 rounded-xl text-left transition ${
                       active
-                        ? 'bg-[#00a884]/15'
+                        ? 'dc-bg-soft'
                         : 'hover:bg-[#f0f2f5] dark:hover:bg-[#202c33]'
                     }`}
                   >
@@ -361,7 +361,7 @@ export const NewGroupModal: React.FC<NewGroupModalProps> = ({ friends, onCreate,
                     </div>
                     <span
                       className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
-                        active ? 'bg-[#00a884] border-[#00a884] text-white' : 'border-[#8696a0]'
+                        active ? 'dc-bg-primary dc-border-primary text-white' : 'border-[#8696a0]'
                       }`}
                     >
                       {active && <Check className="w-3 h-3" />}
@@ -379,7 +379,7 @@ export const NewGroupModal: React.FC<NewGroupModalProps> = ({ friends, onCreate,
           <button
             type="submit"
             disabled={loading || !name.trim() || selected.length === 0}
-            className="w-full py-2.5 rounded-xl bg-[#00a884] hover:bg-[#008069] disabled:opacity-50 text-white font-semibold text-sm"
+            className="w-full py-2.5 rounded-xl dc-bg-primary disabled:opacity-50 text-white font-semibold text-sm transition active:scale-95"
           >
             {loading ? 'Creating…' : `Create Group (${selected.length})`}
           </button>
@@ -623,7 +623,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {darkMode ? 'Dark' : 'Light'}
               </button>
             </div>
-            <div className="grid grid-cols-6 gap-2">
+            <div className="grid grid-cols-5 gap-2.5">
               {MESSENGER_THEMES.map((t) => {
                 const active = accentTheme === t.id;
                 return (
@@ -633,12 +633,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     onClick={() => onChangeAccentTheme(t.id)}
                     title={t.name}
                     aria-label={`${t.name} theme`}
-                    style={{ background: t.swatch }}
-                    className={`h-10 rounded-2xl flex items-center justify-center text-white shadow-sm transition hover:scale-105 active:scale-95 ${
-                      active ? 'ring-2 ring-offset-2 ring-offset-white dark:ring-offset-[#111b21] ring-[#111b21] dark:ring-white' : ''
-                    }`}
+                    className="flex flex-col items-center gap-1 group"
                   >
-                    {active && <Check className="w-4 h-4 stroke-[3]" />}
+                    <span
+                      style={{ background: t.swatch }}
+                      className={`w-full h-10 rounded-2xl flex items-center justify-center text-white shadow-sm transition group-hover:scale-105 group-active:scale-95 ${
+                        active ? 'ring-2 ring-offset-2 ring-offset-white dark:ring-offset-[#111b21] ring-[#111b21] dark:ring-white' : ''
+                      }`}
+                    >
+                      {active && <Check className="w-4 h-4 stroke-[3]" />}
+                    </span>
+                    <span className={`text-[10px] font-medium truncate w-full text-center ${
+                      active ? 'dc-text-dark font-semibold' : 'text-[#667781] dark:text-[#8696a0]'
+                    }`}>
+                      {t.name}
+                    </span>
                   </button>
                 );
               })}
@@ -942,13 +951,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <button
                 type="button"
                 onClick={handleRestore}
-                className="px-4 py-2 rounded-xl bg-[#202c33] dark:bg-[#2a3942] text-white text-xs font-semibold hover:bg-[#008069]"
+                className="px-4 py-2 rounded-xl bg-[#202c33] dark:bg-[#2a3942] hover:bg-[var(--dc-dark)] text-white text-xs font-semibold transition active:scale-95"
               >
                 Restore
               </button>
             </div>
             {restoreError && <p className="text-xs text-red-500">{restoreError}</p>}
-            {restoreNotice && <p className="text-xs text-[#008069] dark:text-[#00a884]">{restoreNotice}</p>}
+            {restoreNotice && <p className="text-xs dc-text-dark">{restoreNotice}</p>}
           </section>
 
           <div className="h-px bg-[#e9edef] dark:bg-[#222d34]" />
@@ -958,7 +967,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <img src="/icon-192.png" alt="Dchat" className="w-7 h-7 rounded-lg" />
             <span className="text-xs text-[#667781] dark:text-[#8696a0]">
               <strong className="text-[#111b21] dark:text-[#e9edef]">Dchat</strong> · by{' '}
-              <strong className="text-[#008069] dark:text-[#00a884]">Dangi Brothers</strong>
+              <strong className="dc-text-dark">Dangi Brothers</strong>
             </span>
           </div>
 
@@ -1003,7 +1012,7 @@ export const ForwardModal: React.FC<ForwardModalProps> = ({
 }) => (
   <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
     <div className="w-full max-w-sm bg-white dark:bg-[#111b21] rounded-2xl shadow-2xl border border-[#e9edef] dark:border-[#222d34] overflow-hidden animate-fade-up">
-      <div className="px-4 py-3.5 bg-[#008069] dark:bg-[#202c33] text-white flex items-center justify-between">
+      <div className="px-4 py-3.5 dc-bg-gradient dark:bg-none dark:bg-[#202c33] text-white flex items-center justify-between">
         <div className="flex items-center gap-2 text-sm font-semibold">
           <Forward className="w-4 h-4" />
           Forward to…
@@ -1072,5 +1081,119 @@ export const ViewOnceModal: React.FC<{
         className="max-h-[82vh] max-w-full rounded-xl"
       />
     )}
+  </div>
+);
+
+// ---------- 6. Quick 10-Theme Picker Modal ----------
+
+interface ThemePickerModalProps {
+  accentTheme: ThemeId;
+  darkMode: boolean;
+  onChangeTheme: (id: ThemeId) => void;
+  onToggleDark: () => void;
+  onClose: () => void;
+}
+
+export const ThemePickerModal: React.FC<ThemePickerModalProps> = ({
+  accentTheme,
+  darkMode,
+  onChangeTheme,
+  onToggleDark,
+  onClose,
+}) => (
+  <div
+    role="dialog"
+    aria-modal="true"
+    onClick={onClose}
+    className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+  >
+    <div
+      onClick={(e) => e.stopPropagation()}
+      className="w-full max-w-md bg-white dark:bg-[#111b21] rounded-t-3xl sm:rounded-3xl shadow-2xl border border-[#e9edef] dark:border-[#222d34] overflow-hidden animate-fade-up"
+    >
+      <div className="px-5 py-4 dc-bg-gradient text-white flex items-center justify-between">
+        <div className="flex items-center gap-2.5">
+          <span className="w-8 h-8 rounded-xl bg-white/20 flex items-center justify-center">
+            <Palette className="w-4 h-4" />
+          </span>
+          <div>
+            <h2 className="font-semibold text-base leading-tight">Messenger Themes</h2>
+            <p className="text-[11px] text-white/80">10 live color themes</p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close themes"
+          className="p-1.5 rounded-full hover:bg-white/15 transition"
+        >
+          <X className="w-5 h-5" />
+        </button>
+      </div>
+
+      <div className="p-5 space-y-4 pb-safe">
+        <div className="flex items-center justify-between p-3 rounded-2xl bg-[#f0f2f5] dark:bg-[#202c33]">
+          <div className="flex items-center gap-2.5">
+            {darkMode ? (
+              <Moon className="w-4 h-4 text-sky-400" />
+            ) : (
+              <Sun className="w-4 h-4 text-amber-500" />
+            )}
+            <span className="text-sm font-medium text-[#111b21] dark:text-[#e9edef]">
+              {darkMode ? 'Dark mode' : 'Light mode'}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onToggleDark}
+            className="px-3.5 py-1.5 rounded-full dc-bg-primary text-white text-xs font-semibold transition active:scale-95"
+          >
+            Switch to {darkMode ? 'Light' : 'Dark'}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-5 gap-3">
+          {MESSENGER_THEMES.map((t) => {
+            const active = accentTheme === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => onChangeTheme(t.id)}
+                className="flex flex-col items-center gap-1.5 group"
+              >
+                <span
+                  style={{ background: t.swatch }}
+                  className={`w-full aspect-square rounded-2xl flex items-center justify-center text-white shadow-md transition-all duration-200 group-hover:scale-105 group-active:scale-95 ${
+                    active
+                      ? 'ring-2 ring-offset-2 ring-offset-white dark:ring-offset-[#111b21] ring-[#111b21] dark:ring-white scale-105'
+                      : ''
+                  }`}
+                >
+                  {active && <Check className="w-5 h-5 stroke-[3]" />}
+                </span>
+                <span
+                  className={`text-[11px] truncate w-full text-center ${
+                    active
+                      ? 'dc-text-dark font-semibold'
+                      : 'text-[#667781] dark:text-[#8696a0] font-medium'
+                  }`}
+                >
+                  {t.name}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <button
+          type="button"
+          onClick={onClose}
+          className="w-full py-2.5 rounded-2xl dc-bg-primary text-white text-sm font-semibold transition active:scale-[0.99]"
+        >
+          Done
+        </button>
+      </div>
+    </div>
   </div>
 );
