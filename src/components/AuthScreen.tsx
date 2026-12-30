@@ -84,6 +84,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   // 3-step Email OTP Password Reset state (NO email link!)
   const [resetStep, setResetStep] = useState<ResetStep>('email');
   const [resetOtp, setResetOtp] = useState('');
+  const [resetOtpToken, setResetOtpToken] = useState('');
   const [resetToken, setResetToken] = useState('');
   const [resetNewPassword, setResetNewPassword] = useState('');
   const [resetConfirmPassword, setResetConfirmPassword] = useState('');
@@ -106,6 +107,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const resetOtpFlow = () => {
     setResetStep('email');
     setResetOtp('');
+    setResetOtpToken('');
     setResetToken('');
     setResetNewPassword('');
     setResetConfirmPassword('');
@@ -194,10 +196,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         body: JSON.stringify({ email: targetEmail }),
       });
       const data = await resp.json().catch(() => ({}));
-      if (!resp.ok) {
+      if (!resp.ok || !data?.otpToken) {
         setError(data?.error || 'Could not send code right now.');
         return;
       }
+      setResetOtpToken(data.otpToken);
       setResetStep('otp');
       setResetOtp('');
       setNotice(`6-digit OTP sent to ${targetEmail}. Check your inbox (and spam folder).`);
@@ -257,7 +260,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           const resp = await fetch('/api/password-reset/verify-otp', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email: trimmedEmail, code: resetOtp.trim() }),
+            body: JSON.stringify({
+              email: trimmedEmail,
+              code: resetOtp.trim(),
+              otpToken: resetOtpToken,
+            }),
           });
           const data = await resp.json().catch(() => ({}));
           if (!resp.ok || !data?.resetToken) {

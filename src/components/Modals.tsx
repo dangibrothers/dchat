@@ -438,6 +438,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     getAutoBackupConfig(me.uid, me.email)
   );
   const [otpCode, setOtpCode] = useState('');
+  const [otpToken, setOtpToken] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [otpStatus, setOtpStatus] = useState('');
   const [otpBusy, setOtpBusy] = useState(false);
@@ -851,6 +852,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onChange={(e) => {
                   updateAutoCfg({ email: e.target.value });
                   setOtpSent(false);
+                  setOtpToken('');
                   setOtpStatus('');
                 }}
                 placeholder="Backup email"
@@ -865,7 +867,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   const res = await sendBackupEmailOtp(autoCfg.email.trim());
                   setOtpBusy(false);
                   setOtpStatus(res.message);
-                  if (res.ok) setOtpSent(true);
+                  if (res.ok && res.otpToken) {
+                    setOtpToken(res.otpToken);
+                    setOtpSent(true);
+                  }
                 }}
                 className="px-3.5 py-2 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] hover:bg-black/5 dark:hover:bg-white/10 text-xs font-semibold text-[#111b21] dark:text-[#e9edef] shrink-0 disabled:opacity-50"
               >
@@ -887,10 +892,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <button
                   type="button"
                   onClick={async () => {
-                    const res = await verifyBackupEmailOtp(autoCfg.email.trim(), otpCode);
+                    const res = await verifyBackupEmailOtp(autoCfg.email.trim(), otpCode, otpToken);
                     setOtpStatus(res.message);
                     if (res.ok) {
                       setOtpSent(false);
+                      setOtpToken('');
                       setOtpCode('');
                     }
                   }}

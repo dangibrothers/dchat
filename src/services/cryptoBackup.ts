@@ -144,7 +144,9 @@ export function isAutoBackupDue(cfg: AutoBackupConfig): boolean {
   return Date.now() - (cfg.lastBackupAt || 0) >= intervalMs;
 }
 
-export async function sendBackupEmailOtp(email: string): Promise<{ ok: boolean; message: string }> {
+export async function sendBackupEmailOtp(
+  email: string
+): Promise<{ ok: boolean; message: string; otpToken?: string }> {
   const user = auth.currentUser;
   if (!user) return { ok: false, message: 'Please sign in first.' };
   try {
@@ -158,14 +160,20 @@ export async function sendBackupEmailOtp(email: string): Promise<{ ok: boolean; 
       body: JSON.stringify({ email }),
     });
     const body = await res.json().catch(() => ({}));
-    if (res.ok && body.ok) return { ok: true, message: `Code sent to ${body.sentTo}` };
+    if (res.ok && body.ok) {
+      return { ok: true, message: `Code sent to ${body.sentTo}`, otpToken: body.otpToken };
+    }
     return { ok: false, message: body.error || 'Could not send code.' };
   } catch {
     return { ok: false, message: 'Could not send code.' };
   }
 }
 
-export async function verifyBackupEmailOtp(email: string, code: string): Promise<{ ok: boolean; message: string }> {
+export async function verifyBackupEmailOtp(
+  email: string,
+  code: string,
+  otpToken: string
+): Promise<{ ok: boolean; message: string }> {
   const user = auth.currentUser;
   if (!user) return { ok: false, message: 'Please sign in first.' };
   try {
@@ -176,7 +184,7 @@ export async function verifyBackupEmailOtp(email: string, code: string): Promise
         'Content-Type': 'application/json',
         Authorization: `Bearer ${idToken}`,
       },
-      body: JSON.stringify({ email, code }),
+      body: JSON.stringify({ email, code, otpToken }),
     });
     const body = await res.json().catch(() => ({}));
     if (res.ok && body.ok) return { ok: true, message: 'Email verified.' };
