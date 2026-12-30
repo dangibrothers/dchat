@@ -91,6 +91,39 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [newResetPassword, setNewResetPassword] = useState('');
   const [confirmResetPassword, setConfirmResetPassword] = useState('');
 
+  // 3-step Email OTP password reset state (with automatic Reset Link fallback)
+  const [resetMethod, setResetMethod] = useState<'otp' | 'link'>('otp');
+  const [resetStep, setResetStep] = useState<'email' | 'otp' | 'password'>('email');
+  const [resetOtp, setResetOtp] = useState('');
+  const [resetOtpToken, setResetOtpToken] = useState('');
+  const [resetVerifiedToken, setResetVerifiedToken] = useState('');
+  const [resetNewPass, setResetNewPass] = useState('');
+  const [resetConfirmPass, setResetConfirmPass] = useState('');
+  const [otpCooldown, setOtpCooldown] = useState(0);
+  const [otpUnavailable, setOtpUnavailable] = useState(false);
+
+  const apiBase = (
+    ((import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_API_BASE) ||
+    ''
+  ).replace(/\/+$/, '');
+
+  useEffect(() => {
+    if (otpCooldown <= 0) return;
+    const t = window.setTimeout(() => setOtpCooldown((s) => Math.max(0, s - 1)), 1000);
+    return () => window.clearTimeout(t);
+  }, [otpCooldown]);
+
+  const resetOtpFlow = () => {
+    setResetStep('email');
+    setResetOtp('');
+    setResetOtpToken('');
+    setResetVerifiedToken('');
+    setResetNewPass('');
+    setResetConfirmPass('');
+    setOtpCooldown(0);
+    setOtpUnavailable(false);
+  };
+
   // Profile onboarding state
   const [displayName, setDisplayName] = useState('');
   const [username, setUsername] = useState('');
@@ -257,6 +290,37 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     }
   };
 
+  const sendResetOtpRequest = async (trimmedEmail: string) => {
+    setError('');
+    setNotice('');
+    setOtpUnavailable(false);
+    setLoading(true);
+    try {
+      const resp = await fetch(`${apiBase}/api/password-reset/send-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: trimmedEmail }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        if (resp.status === 503 || resp.status === 404) {
+          setOtpUnavailable(true);
+        }
+        setError(data?.error || 'Could not send OTP right now. You can use Reset Link below.');
+        return;
+      }
+      setResetOtpToken(String(data.otpToken || ''));
+      setResetStep('otp');
+      setOtpCooldown(45);
+      setNotice(`6-digit OTP sent to ${trimmedEmail}. Check Inbox & Spam.`);
+    } catch {
+      setOtpUnavailable(true);
+      setError('OTP email service is unavailable here. Tap "Send Reset Link Instead" below.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleEmailAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -268,6 +332,85 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     }
 
     if (mode === 'reset') {
+      if (resetMethod === 'otp') {
+        if (resetStep === 'email') {
+          await sendResetOtpRequest(trimmedEmail);
+          return;
+        }
+        if (resetStep === 'otp') {
+          const cleanCode = resetOtp.replace(/\D/g, '');
+          if (cleanCode.length !== 6) {
+            setError('Enter the 6-digit code sent to your email.');
+            return;
+          }
+          setLoading(true);
+          try {
+            const resp = await fetch(`${apiBase}/api/password-reset/verify-otp`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                email: trimmedEmail,
+                code: cleanCode,
+                otpToken: resetOtpToken,
+              }),
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok) {
+              setError(data?.error || 'Invalid or expired code.');
+              return;
+            }
+            setResetVerifiedToken(String(data.resetToken || ''));
+            setResetStep('password');
+            setNotice('Code verified! Set your new password below.');
+          } catch {
+            setError('Could not verify code right now. Please try again.');
+          } finally {
+            setLoading(false);
+          }
+          return;
+        }
+        // Step 3: Set new password
+        if (resetNewPass.length < 6) {
+          setError('Password must be at least 6 characters.');
+          return;
+        }
+        if (resetNewPass !== resetConfirmPass) {
+          setError('Passwords do not match.');
+          return;
+        }
+        setLoading(true);
+        try {
+          const resp = await fetch(`${apiBase}/api/password-reset/confirm`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              email: trimmedEmail,
+              resetToken: resetVerifiedToken,
+              newPassword: resetNewPass,
+            }),
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok) {
+            if (resp.status === 503 || resp.status === 404) {
+              setOtpUnavailable(true);
+            }
+            setError(data?.error || 'Could not update password right now.');
+            return;
+          }
+          resetOtpFlow();
+          setMode('login');
+          setPassword('');
+          setNotice('Password updated! You can now sign in with your new password.');
+        } catch {
+          setOtpUnavailable(true);
+          setError('Could not update password right now. You can use Reset Link instead.');
+        } finally {
+          setLoading(false);
+        }
+        return;
+      }
+
+      // Reset Link method
       setLoading(true);
       try {
         await sendPasswordResetEmail(auth, trimmedEmail);
@@ -786,18 +929,87 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             </div>
 
             {mode === 'reset' ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('login');
-                  setError('');
-                  setNotice('');
-                }}
-                className="inline-flex items-center gap-1.5 text-xs font-medium dc-text-dark mb-4 hover:underline"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                Back to Sign in
-              </button>
+              <div className="space-y-3 mb-4">
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetOtpFlow();
+                    setMode('login');
+                    setError('');
+                    setNotice('');
+                  }}
+                  className="inline-flex items-center gap-1.5 text-xs font-medium dc-text-dark hover:underline"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  Back to Sign in
+                </button>
+
+                <div className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-[#f0f2f5] dark:bg-[#202c33] text-xs font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetOtpFlow();
+                      setResetMethod('otp');
+                      setError('');
+                      setNotice('');
+                    }}
+                    className={`py-1.5 rounded-xl transition ${
+                      resetMethod === 'otp'
+                        ? 'bg-white dark:bg-[#111b21] dc-text-dark shadow-sm'
+                        : 'text-[#667781] dark:text-[#8696a0]'
+                    }`}
+                  >
+                    Email OTP
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetOtpFlow();
+                      setResetMethod('link');
+                      setError('');
+                      setNotice('');
+                    }}
+                    className={`py-1.5 rounded-xl transition ${
+                      resetMethod === 'link'
+                        ? 'bg-white dark:bg-[#111b21] dc-text-dark shadow-sm'
+                        : 'text-[#667781] dark:text-[#8696a0]'
+                    }`}
+                  >
+                    Reset Link
+                  </button>
+                </div>
+
+                {resetMethod === 'otp' && (
+                  <div className="flex items-center gap-1.5 text-[10px] font-semibold">
+                    {([
+                      { id: 'email', label: '1. Email' },
+                      { id: 'otp', label: '2. Verify OTP' },
+                      { id: 'password', label: '3. Password' },
+                    ] as const).map((s, idx) => {
+                      const active = resetStep === s.id;
+                      const done =
+                        (s.id === 'email' && resetStep !== 'email') ||
+                        (s.id === 'otp' && resetStep === 'password');
+                      return (
+                        <React.Fragment key={s.id}>
+                          <span
+                            className={`px-2 py-0.5 rounded-full transition ${
+                              active
+                                ? 'dc-bg-primary text-white'
+                                : done
+                                  ? 'dc-bg-soft dc-text-dark'
+                                  : 'bg-[#f0f2f5] dark:bg-[#202c33] text-[#8696a0]'
+                            }`}
+                          >
+                            {s.label}
+                          </span>
+                          {idx < 2 && <span className="h-px flex-1 bg-[#e9edef] dark:bg-[#222d34]" />}
+                        </React.Fragment>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             ) : (
               <>
                 <button
@@ -842,23 +1054,111 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             )}
 
             <form onSubmit={handleEmailAuth} className="space-y-3.5">
-              <div>
-                <label className="block text-xs font-medium text-[#54656f] dark:text-[#8696a0] mb-1">
-                  Email address
-                </label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 text-[#8696a0] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="you@example.com"
-                    autoComplete="email"
-                    className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] border border-transparent focus:border-[var(--dc-primary)] focus:outline-none"
-                  />
+              {(mode !== 'reset' || resetMethod === 'link' || resetStep === 'email') && (
+                <div>
+                  <label className="block text-xs font-medium text-[#54656f] dark:text-[#8696a0] mb-1">
+                    Email address
+                  </label>
+                  <div className="relative">
+                    <Mail className="w-4 h-4 text-[#8696a0] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="you@example.com"
+                      autoComplete="email"
+                      className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] border border-transparent focus:border-[var(--dc-primary)] focus:outline-none"
+                    />
+                  </div>
                 </div>
-              </div>
+              )}
+
+              {mode === 'reset' && resetMethod === 'otp' && resetStep === 'otp' && (
+                <div className="space-y-2 animate-fade-up">
+                  <div className="flex items-center justify-between text-xs">
+                    <label className="font-medium text-[#54656f] dark:text-[#8696a0]">
+                      Enter 6-digit OTP
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setResetStep('email');
+                        setResetOtp('');
+                        setError('');
+                        setNotice('');
+                      }}
+                      className="dc-text-dark font-medium hover:underline"
+                    >
+                      Change email
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoFocus
+                    required
+                    maxLength={6}
+                    value={resetOtp}
+                    onChange={(e) => setResetOtp(e.target.value.replace(/\D/g, ''))}
+                    placeholder="••••••"
+                    className="w-full px-4 py-3 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-center text-2xl font-bold tracking-[0.5em] text-[#111b21] dark:text-[#e9edef] border border-transparent focus:border-[var(--dc-primary)] focus:outline-none"
+                  />
+                  <div className="flex items-center justify-between text-[11px] text-[#667781] dark:text-[#8696a0]">
+                    <span>Sent to {email.trim().toLowerCase()}</span>
+                    <button
+                      type="button"
+                      disabled={loading || otpCooldown > 0}
+                      onClick={() => sendResetOtpRequest(email.trim().toLowerCase())}
+                      className="font-semibold dc-text-dark disabled:opacity-50 hover:underline"
+                    >
+                      {otpCooldown > 0 ? `Resend in ${otpCooldown}s` : 'Resend OTP'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {mode === 'reset' && resetMethod === 'otp' && resetStep === 'password' && (
+                <div className="space-y-3 animate-fade-up">
+                  <div>
+                    <label className="block text-xs font-medium text-[#54656f] dark:text-[#8696a0] mb-1">
+                      New password
+                    </label>
+                    <div className="relative">
+                      <Lock className="w-4 h-4 text-[#8696a0] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="password"
+                        required
+                        minLength={6}
+                        autoFocus
+                        value={resetNewPass}
+                        onChange={(e) => setResetNewPass(e.target.value)}
+                        placeholder="At least 6 characters"
+                        autoComplete="new-password"
+                        className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] border border-transparent focus:border-[var(--dc-primary)] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[#54656f] dark:text-[#8696a0] mb-1">
+                      Confirm new password
+                    </label>
+                    <div className="relative">
+                      <Lock className="w-4 h-4 text-[#8696a0] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="password"
+                        required
+                        minLength={6}
+                        value={resetConfirmPass}
+                        onChange={(e) => setResetConfirmPass(e.target.value)}
+                        placeholder="Re-enter new password"
+                        autoComplete="new-password"
+                        className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] border border-transparent focus:border-[var(--dc-primary)] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {mode !== 'reset' && (
                 <div>
@@ -903,8 +1203,22 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               )}
 
               {error && (
-                <div role="alert" className="text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 rounded-lg px-3 py-2">
-                  {error}
+                <div role="alert" className="text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 rounded-lg px-3 py-2 space-y-2">
+                  <p>{error}</p>
+                  {mode === 'reset' && resetMethod === 'otp' && otpUnavailable && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetOtpFlow();
+                        setResetMethod('link');
+                        setError('');
+                        setNotice('Switched to Reset Link. Tap "Send Reset Link" below.');
+                      }}
+                      className="w-full py-1.5 rounded-lg bg-white dark:bg-[#202c33] dc-text-dark font-semibold text-xs border dc-border-primary"
+                    >
+                      Send Reset Link Instead
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -926,7 +1240,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     ? 'Sign in with Email'
                     : mode === 'signup'
                       ? 'Create Account'
-                      : 'Send Reset Link'}
+                      : resetMethod === 'link'
+                        ? 'Send Reset Link'
+                        : resetStep === 'email'
+                          ? 'Send 6-Digit OTP'
+                          : resetStep === 'otp'
+                            ? 'Verify OTP'
+                            : 'Update Password'}
               </button>
             </form>
 
