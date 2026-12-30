@@ -164,9 +164,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
   const standaloneUrl = typeof window !== 'undefined' ? window.location.href : '';
 
-  const getContinueSettings = () =>
-    typeof window !== 'undefined' ? { url: window.location.origin } : undefined;
-
   const handleGoogleSignIn = async () => {
     setError('');
     setNotice('');
@@ -175,11 +172,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       await signInWithPopup(auth, googleProvider);
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code || '';
-      if (
+      if (code === 'auth/unauthorized-domain') {
+        setError(
+          `Add "${window.location.hostname}" to Authorized Domains in Firebase Authentication settings to enable Google Sign-In here.`
+        );
+      } else if (
         code === 'auth/popup-blocked' ||
         code === 'auth/popup-closed-by-user' ||
-        code === 'auth/cancelled-popup-request' ||
-        code === 'auth/unauthorized-domain'
+        code === 'auth/cancelled-popup-request'
       ) {
         setShowOpenInBrowser(true);
         setError('Popup sign-in was blocked or cancelled. Use the "Open in Browser to Sign In" link below or try again.');
@@ -204,7 +204,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     if (mode === 'reset') {
       setLoading(true);
       try {
-        await sendPasswordResetEmail(auth, trimmedEmail, getContinueSettings());
+        await sendPasswordResetEmail(auth, trimmedEmail);
         setNotice(
           `Password reset link sent to ${trimmedEmail}. Open the latest email (check Spam too) — older links expire automatically.`
         );
@@ -230,7 +230,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     try {
       if (mode === 'signup') {
         const cred = await createUserWithEmailAndPassword(auth, trimmedEmail, password);
-        sendEmailVerification(cred.user, getContinueSettings()).catch(() => {});
+        sendEmailVerification(cred.user).catch(() => {});
         setNotice('Account created! A verification email has been sent.');
       } else {
         await signInWithEmailAndPassword(auth, trimmedEmail, password);
