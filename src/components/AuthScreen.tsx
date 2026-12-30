@@ -4,6 +4,7 @@ import {
   confirmPasswordReset,
   createUserWithEmailAndPassword,
   sendEmailVerification,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   verifyPasswordResetCode,
@@ -15,7 +16,6 @@ import {
   CheckCircle2,
   Download,
   ExternalLink,
-  KeyRound,
   Lock,
   Mail,
   ShieldCheck,
@@ -42,7 +42,6 @@ interface AuthScreenProps {
 }
 
 type AuthMode = 'login' | 'signup' | 'reset';
-type ResetStep = 'email' | 'otp' | 'password';
 
 const GoogleLogo = () => (
   <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
@@ -81,14 +80,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [loading, setLoading] = useState(false);
   const [showOpenInBrowser, setShowOpenInBrowser] = useState(false);
 
-  // 3-step Email OTP Password Reset state (NO email link!)
-  const [resetStep, setResetStep] = useState<ResetStep>('email');
-  const [resetOtp, setResetOtp] = useState('');
-  const [resetOtpToken, setResetOtpToken] = useState('');
-  const [resetToken, setResetToken] = useState('');
-  const [resetNewPassword, setResetNewPassword] = useState('');
-  const [resetConfirmPassword, setResetConfirmPassword] = useState('');
-
   // In-app Firebase email action link handling (?mode=resetPassword|verifyEmail&oobCode=...)
   const [actionMode, setActionMode] = useState<'none' | 'resetPassword' | 'verifyEmail'>('none');
   const [actionCode, setActionCode] = useState('');
@@ -103,15 +94,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [username, setUsername] = useState('');
   const [about, setAbout] = useState('Private & encrypted on Dchat');
   const [photoURL, setPhotoURL] = useState('');
-
-  const resetOtpFlow = () => {
-    setResetStep('email');
-    setResetOtp('');
-    setResetOtpToken('');
-    setResetToken('');
-    setResetNewPassword('');
-    setResetConfirmPassword('');
-  };
 
   useEffect(() => {
     // Normalize 127.0.0.1 to localhost so Firebase Auth authorized domain matches
@@ -140,7 +122,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             })
             .catch(() => {
               setActionState('invalid');
-              setActionError('This link has expired or has already been used. Use Email OTP to reset your password.');
+              setActionError('This password reset link has expired or has already been used.');
             });
         } else {
           applyActionCode(auth, oob)
@@ -185,32 +167,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const getContinueSettings = () =>
     typeof window !== 'undefined' ? { url: window.location.origin } : undefined;
 
-  const requestResetOtp = async (targetEmail: string) => {
-    setError('');
-    setNotice('');
-    setLoading(true);
-    try {
-      const resp = await fetch('/api/password-reset/send-otp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: targetEmail }),
-      });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok || !data?.otpToken) {
-        setError(data?.error || 'Could not send code right now.');
-        return;
-      }
-      setResetOtpToken(data.otpToken);
-      setResetStep('otp');
-      setResetOtp('');
-      setNotice(`6-digit OTP sent to ${targetEmail}. Check your inbox (and spam folder).`);
-    } catch {
-      setError('Could not connect. Please try again.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const handleGoogleSignIn = async () => {
     setError('');
     setNotice('');
@@ -246,73 +202,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     }
 
     if (mode === 'reset') {
-      if (resetStep === 'email') {
-        await requestResetOtp(trimmedEmail);
-        return;
-      }
-      if (resetStep === 'otp') {
-        if (!/^\d{6}$/.test(resetOtp.trim())) {
-          setError('Enter the 6-digit OTP sent to your email.');
-          return;
-        }
-        setLoading(true);
-        try {
-          const resp = await fetch('/api/password-reset/verify-otp', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              email: trimmedEmail,
-              code: resetOtp.trim(),
-              otpToken: resetOtpToken,
-            }),
-          });
-          const data = await resp.json().catch(() => ({}));
-          if (!resp.ok || !data?.resetToken) {
-            setError(data?.error || 'Incorrect or expired OTP.');
-            return;
-          }
-          setResetToken(data.resetToken);
-          setResetStep('password');
-          setNotice('OTP verified! Now set your new password.');
-        } catch {
-          setError('Could not verify OTP. Please try again.');
-        } finally {
-          setLoading(false);
-        }
-        return;
-      }
-      // Step 3: Set new password
-      if (resetNewPassword.length < 6) {
-        setError('Password must be at least 6 characters.');
-        return;
-      }
-      if (resetNewPassword !== resetConfirmPassword) {
-        setError('Passwords do not match.');
-        return;
-      }
       setLoading(true);
       try {
-        const resp = await fetch('/api/password-reset/confirm', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            email: trimmedEmail,
-            resetToken,
-            newPassword: resetNewPassword,
-          }),
-        });
-        const data = await resp.json().catch(() => ({}));
-        if (!resp.ok) {
-          setError(data?.error || 'Could not update password.');
-          return;
-        }
-        setPassword('');
-        setConfirmPassword('');
-        resetOtpFlow();
-        setMode('login');
-        setNotice('Password updated! You can now sign in with your new password.');
-      } catch {
-        setError('Could not update password. Please try again.');
+        await sendPasswordResetEmail(auth, trimmedEmail, getContinueSettings());
+        setNotice(
+          `Password reset link sent to ${trimmedEmail}. Open the latest email (check Spam too) — older links expire automatically.`
+        );
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : 'Could not send reset email.');
       } finally {
         setLoading(false);
       }
@@ -535,13 +432,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      resetOtpFlow();
                       setMode('reset');
                       clearActionParams();
                     }}
                     className="w-full py-2.5 rounded-xl dc-bg-primary text-white font-semibold text-sm transition"
                   >
-                    Reset password with Email OTP
+                    Send a new reset link
                   </button>
                 )}
                 <button
@@ -775,45 +671,18 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             </div>
 
             {mode === 'reset' ? (
-              <div className="mb-4 space-y-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode('login');
-                    resetOtpFlow();
-                    setError('');
-                    setNotice('');
-                  }}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium dc-text-dark hover:underline"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  Back to Sign in
-                </button>
-                <div className="grid grid-cols-3 gap-1.5 text-[10px] font-semibold">
-                  {(
-                    [
-                      { key: 'email', label: '1. Email' },
-                      { key: 'otp', label: '2. Verify OTP' },
-                      { key: 'password', label: '3. New Password' },
-                    ] as const
-                  ).map((st, idx) => {
-                    const stepOrder = resetStep === 'email' ? 0 : resetStep === 'otp' ? 1 : 2;
-                    const active = idx <= stepOrder;
-                    return (
-                      <div
-                        key={st.key}
-                        className={`text-center py-1.5 rounded-xl transition ${
-                          active
-                            ? 'dc-bg-soft dc-text-dark'
-                            : 'bg-[#f0f2f5] dark:bg-[#202c33] text-[#8696a0]'
-                        }`}
-                      >
-                        {st.label}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('login');
+                  setError('');
+                  setNotice('');
+                }}
+                className="inline-flex items-center gap-1.5 text-xs font-medium dc-text-dark mb-4 hover:underline"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Back to Sign in
+              </button>
             ) : (
               <>
                 <button
@@ -849,110 +718,23 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             )}
 
             <form onSubmit={handleEmailAuth} className="space-y-3.5">
-              {(mode !== 'reset' || resetStep === 'email') && (
-                <div>
-                  <label className="block text-xs font-medium text-[#54656f] dark:text-[#8696a0] mb-1">
-                    Email address
-                  </label>
-                  <div className="relative">
-                    <Mail className="w-4 h-4 text-[#8696a0] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="email"
-                      required
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="you@example.com"
-                      autoComplete="email"
-                      className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] border border-transparent focus:border-[var(--dc-primary)] focus:outline-none"
-                    />
-                  </div>
+              <div>
+                <label className="block text-xs font-medium text-[#54656f] dark:text-[#8696a0] mb-1">
+                  Email address
+                </label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-[#8696a0] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@example.com"
+                    autoComplete="email"
+                    className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] border border-transparent focus:border-[var(--dc-primary)] focus:outline-none"
+                  />
                 </div>
-              )}
-
-              {mode === 'reset' && resetStep === 'otp' && (
-                <div className="space-y-2 animate-fade-up">
-                  <label className="block text-xs font-medium text-[#54656f] dark:text-[#8696a0]">
-                    Enter 6-digit OTP for <strong className="text-[#111b21] dark:text-[#e9edef]">{email.trim().toLowerCase()}</strong>
-                  </label>
-                  <div className="relative">
-                    <KeyRound className="w-4 h-4 text-[#8696a0] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={6}
-                      required
-                      autoFocus
-                      value={resetOtp}
-                      onChange={(e) => setResetOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                      placeholder="000000"
-                      className="w-full pl-10 pr-3.5 py-3 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-lg font-bold tracking-[0.45em] text-center text-[#111b21] dark:text-[#e9edef] border border-transparent focus:border-[var(--dc-primary)] focus:outline-none"
-                    />
-                  </div>
-                  <div className="flex items-center justify-between text-[11px] text-[#667781] dark:text-[#8696a0]">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setResetStep('email');
-                        setError('');
-                        setNotice('');
-                      }}
-                      className="hover:underline"
-                    >
-                      Change email
-                    </button>
-                    <button
-                      type="button"
-                      disabled={loading}
-                      onClick={() => requestResetOtp(email.trim().toLowerCase())}
-                      className="font-semibold dc-text-dark hover:underline disabled:opacity-50"
-                    >
-                      Resend OTP
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {mode === 'reset' && resetStep === 'password' && (
-                <div className="space-y-3 animate-fade-up">
-                  <div>
-                    <label className="block text-xs font-medium text-[#54656f] dark:text-[#8696a0] mb-1">
-                      New password
-                    </label>
-                    <div className="relative">
-                      <Lock className="w-4 h-4 text-[#8696a0] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="password"
-                        required
-                        minLength={6}
-                        autoFocus
-                        value={resetNewPassword}
-                        onChange={(e) => setResetNewPassword(e.target.value)}
-                        placeholder="At least 6 characters"
-                        autoComplete="new-password"
-                        className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] border border-transparent focus:border-[var(--dc-primary)] focus:outline-none"
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-[#54656f] dark:text-[#8696a0] mb-1">
-                      Confirm new password
-                    </label>
-                    <div className="relative">
-                      <Lock className="w-4 h-4 text-[#8696a0] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="password"
-                        required
-                        minLength={6}
-                        value={resetConfirmPassword}
-                        onChange={(e) => setResetConfirmPassword(e.target.value)}
-                        placeholder="Re-enter new password"
-                        autoComplete="new-password"
-                        className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] border border-transparent focus:border-[var(--dc-primary)] focus:outline-none"
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
+              </div>
 
               {mode !== 'reset' && (
                 <div>
@@ -1020,11 +802,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     ? 'Sign in with Email'
                     : mode === 'signup'
                       ? 'Create Account'
-                      : resetStep === 'email'
-                        ? 'Send OTP'
-                        : resetStep === 'otp'
-                          ? 'Verify OTP'
-                          : 'Reset Password'}
+                      : 'Send Reset Link'}
               </button>
             </form>
 
@@ -1034,7 +812,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      resetOtpFlow();
                       setMode('reset');
                       setError('');
                       setNotice('');
