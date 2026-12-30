@@ -244,7 +244,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         if (window.self !== window.top) {
           setShowOpenInBrowser(true);
         }
-        setError('Google sign-in window was closed. Try again or use "Sign in without popup" below.');
+        setError('Google popup was closed or blocked. Tap "Sign in without popup" below.');
+      } else if (code === 'auth/operation-not-allowed') {
+        setError('Google Sign-In is currently disabled. Please use Email & Password or enable Google in account settings.');
+      } else if (code === 'auth/network-request-failed') {
+        setError('Network issue. Check your internet connection and try again.');
       } else {
         setError(err instanceof Error ? err.message : 'Google Sign-In failed.');
       }
@@ -268,10 +272,23 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       try {
         await sendPasswordResetEmail(auth, trimmedEmail);
         setNotice(
-          `Password reset link sent to ${trimmedEmail}. Open the latest email (check Spam too) — older links expire automatically.`
+          `If an account exists for ${trimmedEmail}, a reset link has been sent (check Inbox & Spam). If you created your account with Google, please use "Sign in with Google".`
         );
       } catch (err: unknown) {
-        setError(err instanceof Error ? err.message : 'Could not send reset email.');
+        const code = (err as { code?: string })?.code || '';
+        if (code === 'auth/invalid-email') {
+          setError('Please enter a valid email address.');
+        } else if (code === 'auth/user-not-found') {
+          setError('No account found with this email.');
+        } else if (code === 'auth/too-many-requests') {
+          setError('Too many reset requests. Please wait a few minutes and try again.');
+        } else if (code === 'auth/operation-not-allowed') {
+          setError('Password reset is not enabled yet. Please use "Sign in with Google".');
+        } else if (code === 'auth/network-request-failed') {
+          setError('Network issue. Check your internet connection and try again.');
+        } else {
+          setError('Could not send reset email right now. Please try again.');
+        }
       } finally {
         setLoading(false);
       }
@@ -299,18 +316,22 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       }
     } catch (err: unknown) {
       const msg = (err as { code?: string; message?: string })?.code || '';
-      if (msg === 'auth/operation-not-allowed') {
+      if (msg === 'auth/operation-not-allowed' || msg === 'auth/admin-restricted-operation') {
         setError(
-          'Email/Password sign-in is not enabled yet. Please use "Sign in with Google".'
+          'Email/Password login is currently turned off. Please use "Sign in with Google" or enable Email/Password in Firebase.'
         );
       } else if (msg === 'auth/invalid-credential' || msg === 'auth/wrong-password') {
-        setError('Incorrect email or password.');
+        setError('Incorrect email or password. (If you signed up with Google, tap "Sign in with Google".)');
       } else if (msg === 'auth/email-already-in-use') {
         setError('An account with this email already exists. Try signing in instead.');
       } else if (msg === 'auth/user-not-found') {
         setError('No account found with this email.');
+      } else if (msg === 'auth/too-many-requests') {
+        setError('Too many attempts. Please wait a few minutes and try again.');
+      } else if (msg === 'auth/network-request-failed') {
+        setError('Network issue. Check your internet connection and try again.');
       } else {
-        setError(err instanceof Error ? err.message : 'Authentication failed.');
+        setError('Authentication failed. Please check your details and try again.');
       }
     } finally {
       setLoading(false);
@@ -739,20 +760,23 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   // Step 1: Login / Signup / Reset Password
   return (
     <div className="h-full overflow-y-auto bg-[#f0f2f5] dark:bg-[#0b141a] flex flex-col">
-      {/* Themed gradient top banner */}
-      <div className="h-44 sm:h-56 dc-bg-gradient shrink-0" />
+      {/* Themed gradient top banner with soft ambient glow */}
+      <div className="h-48 sm:h-60 dc-bg-gradient shrink-0 relative overflow-hidden">
+        <div className="absolute -top-16 -right-12 w-56 h-56 rounded-full bg-white/15 blur-3xl pointer-events-none" />
+        <div className="absolute -bottom-20 -left-10 w-64 h-64 rounded-full bg-white/10 blur-3xl pointer-events-none" />
+      </div>
 
-      <div className="flex-1 flex items-start justify-center px-4 -mt-32 pb-8">
-        <div className="w-full max-w-md bg-white dark:bg-[#111b21] rounded-3xl shadow-2xl border border-[#e9edef] dark:border-[#222d34] overflow-hidden animate-fade-up">
+      <div className="flex-1 flex items-start justify-center px-4 -mt-36 pb-8 relative z-10">
+        <div className="w-full max-w-md bg-white/95 dark:bg-[#111b21]/95 backdrop-blur-xl rounded-[28px] shadow-[0_24px_60px_-15px_rgba(0,0,0,0.22)] border border-white/60 dark:border-white/10 overflow-hidden animate-fade-up">
           <div className="p-6 sm:p-8">
             <div className="flex items-center gap-3.5 mb-5">
               <img
                 src="/icon-192.png"
                 alt="Dchat"
-                className="w-12 h-12 rounded-2xl shadow-md"
+                className="w-12 h-12 rounded-2xl shadow-lg ring-2 ring-white/40 dark:ring-white/10"
               />
               <div>
-                <h1 className="text-2xl font-bold tracking-tight text-[#111b21] dark:text-[#e9edef]">
+                <h1 className="text-2xl font-extrabold tracking-tight text-[#111b21] dark:text-[#e9edef]">
                   Dchat
                 </h1>
                 <p className="text-xs text-[#667781] dark:text-[#8696a0]">
@@ -780,23 +804,20 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   type="button"
                   onClick={() => handleGoogleSignIn(false)}
                   disabled={loading}
-                  className="gsi-material-button mb-2.5"
+                  className="gsi-material-button mb-2"
                 >
                   <GoogleLogo />
                   <span>Sign in with Google</span>
                 </button>
 
-                {error.toLowerCase().includes('without popup') && (
-                  <button
-                    type="button"
-                    onClick={() => handleGoogleSignIn(true)}
-                    disabled={loading}
-                    className="mb-3 w-full flex items-center justify-center gap-1.5 text-xs font-semibold dc-text-dark dc-bg-soft py-2 px-3 rounded-xl hover:opacity-90 transition active:scale-[0.99]"
-                  >
-                    <GoogleLogo />
-                    <span>Sign in without popup</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => handleGoogleSignIn(true)}
+                  disabled={loading}
+                  className="mb-3 w-full text-center text-[11px] font-medium text-[#667781] dark:text-[#8696a0] hover:dc-text-dark transition py-1"
+                >
+                  Popup blocked? <span className="underline font-semibold">Sign in without popup</span>
+                </button>
 
                 {showOpenInBrowser && (
                   <a

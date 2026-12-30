@@ -229,6 +229,22 @@
   }
 }
 
+/* Smooth card micro-interaction & hidden horizontal scrollbars */
+.dc-card-hover {
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease;
+}
+.dc-card-hover:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 26px -12px rgba(0, 0, 0, 0.2);
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
 /* Smooth theme color transitions */
 header, nav, .dc-bg-primary, .dc-bg-dark, .dc-bg-soft, .dc-bubble-out {
   transition: background-color 0.25s ease, color 0.25s ease, border-color 0.25s ease;

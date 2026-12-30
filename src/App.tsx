@@ -1854,7 +1854,7 @@ export default function App() {
         {/* Bottom 3-Tab Navigation (ONLY Chats, Status, Calls) */}
         <nav
           aria-label="Primary"
-          className="grid grid-cols-3 bg-[#f0f2f5] dark:bg-[#202c33] border-t border-[#e9edef] dark:border-[#222d34] py-2 pb-safe shrink-0 no-select"
+          className="grid grid-cols-3 bg-white/90 dark:bg-[#162129]/90 backdrop-blur-xl border-t border-[#e9edef]/80 dark:border-white/10 py-2 pb-safe shrink-0 no-select shadow-[0_-8px_24px_-16px_rgba(0,0,0,0.2)]"
         >
           {(
             [
@@ -1877,27 +1877,27 @@ export default function App() {
                 key={item.key}
                 type="button"
                 onClick={() => setActiveTab(item.key)}
-                className="flex flex-col items-center gap-0.5 relative"
+                className="flex flex-col items-center gap-0.5 relative active:scale-95 transition"
               >
                 <span
-                  className={`px-5 py-1 rounded-full transition relative ${
+                  className={`px-5 py-1.5 rounded-full transition-all duration-200 relative ${
                     active
-                      ? 'dc-bg-soft dc-text-dark scale-105'
+                      ? 'dc-bg-soft dc-text-dark shadow-sm scale-105'
                       : 'text-[#54656f] dark:text-[#8696a0]'
                   }`}
                 >
-                  <Icon className="w-5 h-5" />
+                  <Icon className={`w-5 h-5 ${active ? 'stroke-[2.4]' : ''}`} />
                   {item.badge > 0 && (
-                    <span className="absolute -top-0.5 right-2 min-w-[16px] h-4 px-1 rounded-full dc-bg-primary text-white text-[10px] font-bold flex items-center justify-center">
+                    <span className="absolute -top-0.5 right-2 min-w-[17px] h-[17px] px-1 rounded-full dc-bg-primary text-white text-[10px] font-bold flex items-center justify-center shadow-sm">
                       {item.badge}
                     </span>
                   )}
                 </span>
                 <span
-                  className={`text-[11px] font-semibold ${
+                  className={`text-[11px] transition ${
                     active
-                      ? 'text-[#111b21] dark:text-[#e9edef]'
-                      : 'text-[#54656f] dark:text-[#8696a0]'
+                      ? 'dc-text-dark font-bold'
+                      : 'text-[#54656f] dark:text-[#8696a0] font-medium'
                   }`}
                 >
                   {item.label}
@@ -1913,7 +1913,7 @@ export default function App() {
             onClick={() => setFindOpen(true)}
             aria-label="Start new chat"
             title="Find friend & chat"
-            className="animate-fab-float absolute bottom-[78px] right-4 w-13 h-13 p-3.5 rounded-2xl dc-bg-primary active:scale-95 text-white shadow-lg flex items-center justify-center transition z-10"
+            className="animate-fab-float absolute bottom-[82px] right-4 p-3.5 rounded-2xl dc-bg-gradient active:scale-95 text-white shadow-[0_12px_28px_-8px_rgba(0,0,0,0.45)] flex items-center justify-center transition z-10"
           >
             <UserPlus className="w-5 h-5" />
           </button>
