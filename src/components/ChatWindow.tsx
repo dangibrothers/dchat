@@ -52,6 +52,8 @@ import { canRetryDirectTransfer, resolveLocalMediaUrl } from '../services/p2pFil
 import { Avatar } from './Avatar';
 import { VideoBubbleCard, VideoPlayerModal } from './VideoPlayer';
 import { VoicePlayer, VoiceRecorder } from './VoiceRecorder';
+import { WallpaperModal } from './WallpaperModal';
+import { getWallpaperStyle, loadChatWallpaper, type ChatWallpaperConfig } from '../utils/wallpapers';
 
 export interface DirectFileInput {
   type: MessageType;
@@ -70,6 +72,7 @@ interface ChatWindowProps {
   messages: ChatMessage[];
   presence: PresenceInfo | null;
   isBlocked: boolean;
+  darkMode: boolean;
   onBack: () => void;
   onSendMessage: (input: {
     type: MessageType;
@@ -107,6 +110,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   messages,
   presence,
   isBlocked,
+  darkMode,
   onBack,
   onSendMessage,
   onSendFileDirect,
@@ -133,10 +137,20 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   const [attachOpen, setAttachOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [timerMenuOpen, setTimerMenuOpen] = useState(false);
+  const [wallpaperOpen, setWallpaperOpen] = useState(false);
+  const [wallpaperCfg, setWallpaperCfg] = useState<ChatWallpaperConfig>(() =>
+    loadChatWallpaper(thread.chatId)
+  );
   const [activeMsgMenu, setActiveMsgMenu] = useState<string | null>(null);
   const [attachError, setAttachError] = useState('');
   const [mediaUrls, setMediaUrls] = useState<Record<string, string>>({});
   const [playingVideo, setPlayingVideo] = useState<{ src: string; fileName?: string; fileSize?: number } | null>(null);
+
+  useEffect(() => {
+    setWallpaperCfg(loadChatWallpaper(thread.chatId));
+  }, [thread.chatId]);
+
+  const wallpaperInfo = getWallpaperStyle(wallpaperCfg, darkMode);
 
   // Hydrate locally persisted device Blob URLs for videos, files & voice notes
   useEffect(() => {
@@ -434,6 +448,17 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  setMenuOpen(false);
+                  setWallpaperOpen(true);
+                }}
+                className="w-full px-4 py-2.5 flex items-center gap-3 text-[#111b21] dark:text-[#e9edef] hover:bg-[#f0f2f5] dark:hover:bg-[#182229] text-left"
+              >
+                <ImageIcon className="w-4 h-4 dc-text-primary" />
+                <span>Wallpaper</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
                   setTimerMenuOpen((v) => !v);
                   setMenuOpen(false);
                 }}
@@ -505,7 +530,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           setMenuOpen(false);
           setTimerMenuOpen(false);
         }}
-        className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 space-y-1.5 chat-wallpaper-light dark:chat-wallpaper-dark"
+        style={wallpaperInfo.style}
+        className={`flex-1 overflow-y-auto px-3 sm:px-6 py-4 space-y-1.5 transition-[background] duration-300 ${
+          wallpaperInfo.useDefaultClass ? 'chat-wallpaper-light dark:chat-wallpaper-dark' : ''
+        }`}
       >
         {messages.map((msg, idx) => {
           const isOwn = msg.senderUid === me.uid;
@@ -1015,6 +1043,16 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           fileName={playingVideo.fileName}
           fileSize={playingVideo.fileSize}
           onClose={() => setPlayingVideo(null)}
+        />
+      )}
+
+      {wallpaperOpen && (
+        <WallpaperModal
+          chatId={thread.chatId}
+          current={wallpaperCfg}
+          isDark={darkMode}
+          onChange={setWallpaperCfg}
+          onClose={() => setWallpaperOpen(false)}
         />
       )}
     </div>

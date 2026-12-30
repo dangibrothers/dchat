@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  FlipHorizontal2,
   Mic,
   MicOff,
   Phone,
   PhoneOff,
+  Sparkles,
   SwitchCamera,
   Volume2,
   VolumeX,
@@ -20,6 +22,16 @@ import type { CallLogEntry, CallSignal, Contact, UserProfile } from '../types';
 import { formatDuration } from '../utils/format';
 import { IncomingRingtone, OutgoingCallTone, unlockAudio } from '../utils/sounds';
 import { Avatar } from './Avatar';
+
+const CAMERA_FILTERS = [
+  { id: 'none', name: 'Normal', css: 'none' },
+  { id: 'glow', name: 'Glow', css: 'brightness(1.13) contrast(1.05) saturate(1.18)' },
+  { id: 'warm', name: 'Warm', css: 'contrast(1.05) saturate(1.24) sepia(0.18) brightness(1.03)' },
+  { id: 'cool', name: 'Cool', css: 'contrast(1.04) saturate(1.12) hue-rotate(15deg) brightness(1.03)' },
+  { id: 'vivid', name: 'Vivid', css: 'saturate(1.48) contrast(1.08)' },
+  { id: 'bw', name: 'B&W', css: 'grayscale(1) contrast(1.14)' },
+  { id: 'vintage', name: 'Vintage', css: 'sepia(0.45) contrast(1.08) brightness(0.96) saturate(0.9)' },
+] as const;
 
 const RTC_CONFIG: RTCConfiguration = {
   iceCandidatePoolSize: 4,
@@ -58,9 +70,14 @@ export const CallOverlay: React.FC<CallOverlayProps> = ({
   const [muted, setMuted] = useState(false);
   const [speakerOn, setSpeakerOn] = useState(true);
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
+  const [mirrorLocal, setMirrorLocal] = useState(true);
+  const [filterId, setFilterId] = useState<string>('none');
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [mediaError, setMediaError] = useState('');
   const [audioBlocked, setAudioBlocked] = useState(false);
+
+  const activeFilterCss = CAMERA_FILTERS.find((f) => f.id === filterId)?.css || 'none';
 
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -539,6 +556,7 @@ export const CallOverlay: React.FC<CallOverlayProps> = ({
         localVideoRef.current.play().catch(() => {});
       }
       setFacingMode(nextMode);
+      setMirrorLocal(nextMode === 'user');
     } catch {
       // ignore if device only has one camera
     }
@@ -576,10 +594,14 @@ export const CallOverlay: React.FC<CallOverlayProps> = ({
             autoPlay
             playsInline
             muted
-            className="w-28 h-40 sm:w-36 sm:h-48 object-cover rounded-2xl border-2 border-white/20 shadow-2xl absolute top-6 right-4 bg-[#202c33]"
+            style={{
+              transform: mirrorLocal ? 'scaleX(-1)' : 'none',
+              filter: activeFilterCss,
+            }}
+            className="w-28 h-40 sm:w-36 sm:h-48 object-cover rounded-2xl border-2 border-white/25 shadow-2xl absolute top-6 right-4 bg-[#202c33] transition-[filter] duration-200"
           />
           <div className="absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-black/70 to-transparent pointer-events-none" />
-          <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/80 to-transparent pointer-events-none" />
+          <div className="absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-black/85 to-transparent pointer-events-none" />
         </div>
       ) : (
         <div
@@ -633,90 +655,146 @@ export const CallOverlay: React.FC<CallOverlayProps> = ({
         )}
       </div>
 
-      {/* Bottom Controls */}
-      <div className="relative z-10 pb-12 sm:pb-14 px-6 flex items-center justify-center gap-5">
-        {isIncoming && status === 'ringing' ? (
-          <>
+      {/* Bottom Controls + Live Camera Filters */}
+      <div className="relative z-10 pb-12 sm:pb-14 px-4 flex flex-col items-center gap-4">
+        {callType === 'video' && filtersOpen && !(isIncoming && status === 'ringing') && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md flex items-center gap-2 overflow-x-auto px-2 py-2 rounded-2xl bg-black/50 backdrop-blur-md border border-white/15 animate-fade-up"
+          >
             <button
               type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                finalize('rejected');
-              }}
-              aria-label="Decline call"
-              className="w-16 h-16 rounded-full bg-red-600 hover:bg-red-700 flex items-center justify-center shadow-lg transition active:scale-95"
-            >
-              <PhoneOff className="w-7 h-7" />
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                void handleAnswer();
-              }}
-              aria-label="Accept call"
-              className="w-16 h-16 rounded-full dc-bg-primary flex items-center justify-center shadow-lg transition active:scale-95 animate-pulse"
-            >
-              <Phone className="w-7 h-7" />
-            </button>
-          </>
-        ) : (
-          <>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                toggleMute();
-              }}
-              aria-label={muted ? 'Unmute microphone' : 'Mute microphone'}
-              className={`p-3.5 rounded-full transition active:scale-95 ${
-                muted ? 'bg-white text-[#0b141a]' : 'bg-white/15 hover:bg-white/25 text-white'
+              onClick={() => setMirrorLocal((m) => !m)}
+              className={`shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold transition active:scale-95 ${
+                mirrorLocal ? 'dc-bg-primary text-white' : 'bg-white/15 text-white/90'
               }`}
+              title="Toggle mirror"
             >
-              {muted ? <MicOff className="w-6 h-6" /> : <Mic className="w-6 h-6" />}
+              <FlipHorizontal2 className="w-3.5 h-3.5" />
+              Mirror
             </button>
+            <div className="w-px h-5 bg-white/20 shrink-0" />
+            {CAMERA_FILTERS.map((f) => {
+              const active = filterId === f.id;
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setFilterId(f.id)}
+                  className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold transition active:scale-95 ${
+                    active ? 'bg-white text-[#0b141a] shadow' : 'bg-white/15 text-white/90 hover:bg-white/25'
+                  }`}
+                >
+                  {f.name}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                toggleSpeaker();
-              }}
-              aria-label={speakerOn ? 'Mute speaker' : 'Enable speaker'}
-              className={`p-3.5 rounded-full transition active:scale-95 ${
-                !speakerOn ? 'bg-white text-[#0b141a]' : 'bg-white/15 hover:bg-white/25 text-white'
-              }`}
-            >
-              {speakerOn ? <Volume2 className="w-6 h-6" /> : <VolumeX className="w-6 h-6" />}
-            </button>
-
-            {callType === 'video' && (
+        <div className="flex items-center justify-center gap-4 sm:gap-5">
+          {isIncoming && status === 'ringing' ? (
+            <>
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  void switchCamera();
+                  finalize('rejected');
                 }}
-                aria-label="Switch camera"
-                className="p-3.5 rounded-full bg-white/15 hover:bg-white/25 text-white transition active:scale-95"
+                aria-label="Decline call"
+                className="w-16 h-16 rounded-full bg-red-600 hover:bg-red-700 flex items-center justify-center shadow-lg transition active:scale-95"
               >
-                <SwitchCamera className="w-6 h-6" />
+                <PhoneOff className="w-7 h-7" />
               </button>
-            )}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void handleAnswer();
+                }}
+                aria-label="Accept call"
+                className="w-16 h-16 rounded-full dc-bg-primary flex items-center justify-center shadow-lg transition active:scale-95 animate-pulse"
+              >
+                <Phone className="w-7 h-7" />
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleMute();
+                }}
+                aria-label={muted ? 'Unmute microphone' : 'Mute microphone'}
+                className={`p-3.5 rounded-full transition active:scale-95 ${
+                  muted ? 'bg-white text-[#0b141a]' : 'bg-white/15 hover:bg-white/25 text-white'
+                }`}
+              >
+                {muted ? <MicOff className="w-6 h-6" /> : <Mic className="w-6 h-6" />}
+              </button>
 
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                finalize(startedAtRef.current ? 'answered' : 'ended');
-              }}
-              aria-label="End call"
-              className="w-14 h-14 rounded-full bg-red-600 hover:bg-red-700 flex items-center justify-center shadow-lg transition active:scale-95"
-            >
-              <PhoneOff className="w-6 h-6" />
-            </button>
-          </>
-        )}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleSpeaker();
+                }}
+                aria-label={speakerOn ? 'Mute speaker' : 'Enable speaker'}
+                className={`p-3.5 rounded-full transition active:scale-95 ${
+                  !speakerOn ? 'bg-white text-[#0b141a]' : 'bg-white/15 hover:bg-white/25 text-white'
+                }`}
+              >
+                {speakerOn ? <Volume2 className="w-6 h-6" /> : <VolumeX className="w-6 h-6" />}
+              </button>
+
+              {callType === 'video' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setFiltersOpen((v) => !v);
+                    }}
+                    aria-label="Camera filters"
+                    title="Filters & Mirror"
+                    className={`p-3.5 rounded-full transition active:scale-95 ${
+                      filtersOpen || filterId !== 'none'
+                        ? 'dc-bg-primary text-white'
+                        : 'bg-white/15 hover:bg-white/25 text-white'
+                    }`}
+                  >
+                    <Sparkles className="w-6 h-6" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void switchCamera();
+                    }}
+                    aria-label="Switch camera"
+                    className="p-3.5 rounded-full bg-white/15 hover:bg-white/25 text-white transition active:scale-95"
+                  >
+                    <SwitchCamera className="w-6 h-6" />
+                  </button>
+                </>
+              )}
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  finalize(startedAtRef.current ? 'answered' : 'ended');
+                }}
+                aria-label="End call"
+                className="w-14 h-14 rounded-full bg-red-600 hover:bg-red-700 flex items-center justify-center shadow-lg transition active:scale-95"
+              >
+                <PhoneOff className="w-6 h-6" />
+              </button>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );

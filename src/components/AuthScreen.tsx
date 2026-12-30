@@ -3,10 +3,12 @@ import {
   applyActionCode,
   confirmPasswordReset,
   createUserWithEmailAndPassword,
+  getRedirectResult,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   verifyPasswordResetCode,
   type User,
 } from 'firebase/auth';
@@ -109,6 +111,18 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       setShowOpenInBrowser(true);
     }
 
+    // Complete Google Sign-In if returning from a redirect fallback (no popup needed)
+    getRedirectResult(auth).catch((err: unknown) => {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/unauthorized-domain') {
+        setError(
+          `Add "${window.location.hostname}" to Authorized Domains in Firebase Authentication settings to enable Google Sign-In here.`
+        );
+      } else if (code && code !== 'auth/no-auth-event') {
+        setError(err instanceof Error ? err.message : 'Google Sign-In failed.');
+      }
+    });
+
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
       const qMode = params.get('mode');
@@ -193,11 +207,15 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
   const standaloneUrl = typeof window !== 'undefined' ? window.location.href : '';
 
-  const handleGoogleSignIn = async () => {
+  const handleGoogleSignIn = async (forceRedirect = false) => {
     setError('');
     setNotice('');
     setLoading(true);
     try {
+      if (forceRedirect) {
+        await signInWithRedirect(auth, googleProvider);
+        return;
+      }
       await signInWithPopup(auth, googleProvider);
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code || '';
@@ -207,11 +225,26 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         );
       } else if (
         code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        // Browser blocked the popup window — seamlessly fall back to full-page redirect
+        try {
+          setNotice('Opening Google sign-in…');
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirErr) {
+          setError(
+            redirErr instanceof Error ? redirErr.message : 'Could not open Google Sign-In.'
+          );
+        }
+      } else if (
         code === 'auth/popup-closed-by-user' ||
         code === 'auth/cancelled-popup-request'
       ) {
-        setShowOpenInBrowser(true);
-        setError('Popup sign-in was blocked or cancelled. Use the "Open in Browser to Sign In" link below or try again.');
+        if (window.self !== window.top) {
+          setShowOpenInBrowser(true);
+        }
+        setError('Google sign-in window was closed. Try again or use "Sign in without popup" below.');
       } else {
         setError(err instanceof Error ? err.message : 'Google Sign-In failed.');
       }
@@ -745,13 +778,25 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               <>
                 <button
                   type="button"
-                  onClick={handleGoogleSignIn}
+                  onClick={() => handleGoogleSignIn(false)}
                   disabled={loading}
-                  className="gsi-material-button mb-4"
+                  className="gsi-material-button mb-2.5"
                 >
                   <GoogleLogo />
                   <span>Sign in with Google</span>
                 </button>
+
+                {error.toLowerCase().includes('without popup') && (
+                  <button
+                    type="button"
+                    onClick={() => handleGoogleSignIn(true)}
+                    disabled={loading}
+                    className="mb-3 w-full flex items-center justify-center gap-1.5 text-xs font-semibold dc-text-dark dc-bg-soft py-2 px-3 rounded-xl hover:opacity-90 transition active:scale-[0.99]"
+                  >
+                    <GoogleLogo />
+                    <span>Sign in without popup</span>
+                  </button>
+                )}
 
                 {showOpenInBrowser && (
                   <a

@@ -1933,6 +1933,7 @@ export default function App() {
             messages={activeMessages}
             presence={activePresence}
             isBlocked={activeIsBlocked}
+            darkMode={darkMode}
             onBack={() => setActiveChatId(null)}
             onSendMessage={(input) => handleSendMessage(activeThread, input)}
             onSendFileDirect={(input) => handleSendFileDirect(activeThread, input)}
