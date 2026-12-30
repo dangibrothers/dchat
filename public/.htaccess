@@ -1,0 +1,56 @@
+# Dchat by Dangi Brothers — Hardened Apache / cPanel Configuration
+Options -Indexes
+
+# Correct MIME types for PWA manifest & JS modules
+<IfModule mod_mime.c>
+  AddType application/manifest+json .webmanifest
+  AddType application/javascript .js .mjs
+</IfModule>
+
+# Block access to sensitive dotfiles (except .well-known for AutoSSL/Let's Encrypt)
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /
+
+  # Block hidden files/folders except .well-known
+  RewriteRule ^\.(?!well-known/) - [F,L]
+
+  # Force HTTPS on live cPanel domains
+  RewriteCond %{HTTPS} !=on
+  RewriteCond %{HTTP_HOST} !^localhost [NC]
+  RewriteCond %{HTTP_HOST} !^127\.0\.0\.1 [NC]
+  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+  # SPA routing fallback — serve index.html for unknown app routes
+  RewriteRule ^index\.html$ - [L]
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule . /index.html [L]
+</IfModule>
+
+# Security headers (hardened while keeping Google Sign-In & WebRTC calls working)
+<IfModule mod_headers.c>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "SAMEORIGIN"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set X-XSS-Protection "1; mode=block"
+  Header always set Permissions-Policy "camera=(self), microphone=(self), notifications=(self), geolocation=()"
+  Header always set Cross-Origin-Opener-Policy "same-origin-allow-popups"
+
+  # Long cache for hashed static assets (exclude sw.js)
+  <FilesMatch "^(?!sw\.js$).*\.(js|css|png|jpg|jpeg|svg|webp|woff2)$">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </FilesMatch>
+
+  # Keep HTML & Service Worker always fresh so updates arrive immediately
+  <FilesMatch "^(index\.html|sw\.js|manifest\.webmanifest)$">
+    Header set Cache-Control "no-cache, no-store, must-revalidate"
+    Header set Pragma "no-cache"
+    Header set Expires "0"
+  </FilesMatch>
+</IfModule>
+
+# Gzip compression for fast mobile loading
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/html text/css application/javascript application/json application/manifest+json image/svg+xml
+</IfModule>

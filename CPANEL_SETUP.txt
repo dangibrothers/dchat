@@ -1,0 +1,30 @@
+Dchat by Dangi Brothers — cPanel Upload & Setup Guide
+=====================================================
+
+1. UPLOAD & EXTRACT IN cPANEL
+   - Open cPanel -> File Manager -> public_html/ (or your subdomain folder).
+   - Enable "Show Hidden Files (dotfiles)" in File Manager Settings (top-right gear icon).
+   - Upload `dchat-cpanel.zip` and click "Extract".
+   - Confirm `.htaccess`, `index.html`, `sw.js`, `manifest.webmanifest`, and `assets/` are directly inside `public_html/`.
+   - Delete `dchat-cpanel.zip` after extracting (for cleanliness & security).
+
+2. ENABLE SSL (HTTPS)
+   - In cPanel -> SSL/TLS Status -> Run AutoSSL for your domain.
+   - HTTPS is required for Camera, Microphone, Video Calls, Voice Notes, Notifications, and PWA Install.
+
+3. ENABLE LOGIN PROVIDERS & AUTHORIZE YOUR cPANEL DOMAIN
+   - Open: https://console.firebase.google.com/project/reference-metric-xtpdm/authentication/providers
+     -> Click "Email/Password" -> Enable -> Save (fixes Email Signup, Login, and Forgot Password).
+   - Open: https://console.firebase.google.com/project/reference-metric-xtpdm/authentication/settings
+     -> Under "Authorized domains", add your cPanel domain (example: chat.yourdomain.com).
+
+4. OWNER ADMIN PANEL (SECURE, ZERO HARDCODED PASSWORDS)
+   - No password or secret key is hardcoded anywhere inside the app code (so nobody can inspect or hack it).
+   - Sign in with your verified owner email (`dilpagal399@gmail.com` or `dangibrothers.noreply@gmail.com`).
+   - Open the top-right ⋮ menu -> "Admin Panel".
+   - Features include: Live overview, security checks, direct console links to manage users/accounts, sound & notification tests, call toggle, tap animation toggle, top notice banner, clean expired messages, and diagnostics export.
+
+5. OPTIONAL: AUTO BACKUP EMAIL API
+   - This cPanel zip is a pure static production build (works on ANY shared cPanel hosting with zero Node.js setup required).
+   - Local encrypted backup download & restore work 100% offline/client-side right out of the box.
+   - If you also want SMTP auto-email sending, host the `api/` or `server.js` backend with SMTP credentials set via environment variables (never put passwords in frontend code).

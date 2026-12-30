@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { loadAdminPrefs, type AdminLocalPrefs } from '../utils/adminConfig';
 
 interface Ripple {
   id: number;
@@ -14,8 +15,19 @@ let nextRippleId = 1;
  */
 export const TapRippleLayer: React.FC = () => {
   const [ripples, setRipples] = useState<Ripple[]>([]);
+  const [enabled, setEnabled] = useState<boolean>(() => loadAdminPrefs().tapAnimation);
 
   useEffect(() => {
+    const onPrefs = (e: Event) => {
+      const detail = (e as CustomEvent<AdminLocalPrefs>).detail;
+      if (detail) setEnabled(detail.tapAnimation);
+    };
+    window.addEventListener('dchat-admin-prefs-changed', onPrefs);
+    return () => window.removeEventListener('dchat-admin-prefs-changed', onPrefs);
+  }, []);
+
+  useEffect(() => {
+    if (!enabled) return;
     const prefersReduced =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -36,9 +48,9 @@ export const TapRippleLayer: React.FC = () => {
 
     window.addEventListener('pointerdown', onPointerDown, { passive: true });
     return () => window.removeEventListener('pointerdown', onPointerDown);
-  }, []);
+  }, [enabled]);
 
-  if (ripples.length === 0) return null;
+  if (!enabled || ripples.length === 0) return null;
 
   return (
     <div

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dchat-pwa-v4';
+const CACHE_NAME = 'dchat-pwa-v5';
 const STATIC_ASSETS = [
   '/',
   '/manifest.webmanifest',

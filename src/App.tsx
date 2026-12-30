@@ -95,6 +95,13 @@ import {
   ViewOnceModal,
 } from './components/Modals';
 import { StatusTab } from './components/StatusTab';
+import { AdminPanel } from './components/AdminPanel';
+import {
+  isOwnerAdmin,
+  loadAdminPrefs,
+  saveAdminPrefs,
+  type AdminLocalPrefs,
+} from './utils/adminConfig';
 import {
   cancelDirectTransfer,
   handleP2PSignal,
@@ -180,6 +187,9 @@ export default function App() {
   const [findOpen, setFindOpen] = useState(false);
   const [newGroupOpen, setNewGroupOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
+  const [adminPrefs, setAdminPrefs] = useState<AdminLocalPrefs>(() => loadAdminPrefs());
+  const isAdmin = isOwnerAdmin(firebaseUser);
   const [vaultOpen, setVaultOpen] = useState(false);
   const [vaultMode, setVaultMode] = useState<'unlock' | 'setup'>('unlock');
   const [pendingHideChatId, setPendingHideChatId] = useState<string | null>(null);
@@ -1387,8 +1397,10 @@ export default function App() {
         >
           <div
             onClick={() => {
-              setActiveTab('chats');
-              setActiveChatId(msgToast.chatId);
+              if (msgToast.chatId) {
+                setActiveTab('chats');
+                setActiveChatId(msgToast.chatId);
+              }
               setMsgToast(null);
             }}
             className="flex items-center gap-3 px-3.5 py-2.5 rounded-2xl bg-white/95 dark:bg-[#202c33]/95 backdrop-blur shadow-2xl border border-[#e9edef] dark:border-[#2a3942] cursor-pointer active:scale-[0.98] transition"
@@ -1576,11 +1588,34 @@ export default function App() {
                     </span>
                     <span className="font-medium">Settings</span>
                   </button>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHeaderMenuOpen(false);
+                        setAdminOpen(true);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-xl flex items-center gap-3 hover:bg-[#f0f2f5] dark:hover:bg-[#182229] text-left transition"
+                    >
+                      <span className="w-8 h-8 rounded-xl dc-bg-gradient text-white flex items-center justify-center shadow-sm">
+                        <ShieldCheck className="w-4 h-4" />
+                      </span>
+                      <span className="font-medium">Admin Panel</span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>
           </div>
         </header>
+
+        {/* Optional Admin Notice Banner */}
+        {adminPrefs.noticeBanner && (
+          <div className="px-3.5 py-2 dc-bg-soft border-b border-[#e9edef] dark:border-[#222d34] text-xs font-medium text-[#111b21] dark:text-[#e9edef] flex items-center gap-2 shrink-0">
+            <ShieldCheck className="w-3.5 h-3.5 dc-text-primary shrink-0" />
+            <span className="truncate">{adminPrefs.noticeBanner}</span>
+          </div>
+        )}
 
         {/* Compact Phone Install Banner (hidden once installed or dismissed) */}
         {!isInstalled && !installBannerDismissed && (
@@ -1842,7 +1877,19 @@ export default function App() {
             <CallsTab
               calls={calls}
               contacts={contacts}
-              onStartCall={(peer, callType) => setOutgoingCall({ peer, callType })}
+              onStartCall={(peer, callType) => {
+                if (!adminPrefs.callsEnabled) {
+                  setMsgToast({
+                    chatId: '',
+                    senderName: 'Calls Disabled',
+                    preview: 'Calls are currently turned off in Admin Panel.',
+                  });
+                  if (msgToastTimerRef.current) window.clearTimeout(msgToastTimerRef.current);
+                  msgToastTimerRef.current = window.setTimeout(() => setMsgToast(null), 3000);
+                  return;
+                }
+                setOutgoingCall({ peer, callType });
+              }}
               onClearCalls={async () => {
                 await localDb.clearCalls(profile.uid);
                 setCalls([]);
@@ -1952,6 +1999,16 @@ export default function App() {
               updatePresence(profile.uid, true, typing ? activeThread.chatId : '')
             }
             onStartCall={(callType) => {
+              if (!adminPrefs.callsEnabled) {
+                setMsgToast({
+                  chatId: '',
+                  senderName: 'Calls Disabled',
+                  preview: 'Calls are currently turned off in Admin Panel.',
+                });
+                if (msgToastTimerRef.current) window.clearTimeout(msgToastTimerRef.current);
+                msgToastTimerRef.current = window.setTimeout(() => setMsgToast(null), 3000);
+                return;
+              }
               if (!activeThread.peerUid) return;
               const peer = contacts.find((c) => c.uid === activeThread.peerUid) || {
                 uid: activeThread.peerUid,
@@ -2115,6 +2172,28 @@ export default function App() {
       )}
 
       {viewOnceMsg && <ViewOnceModal message={viewOnceMsg} onClose={handleCloseViewOnce} />}
+
+      {adminOpen && isAdmin && (
+        <AdminPanel
+          firebaseUser={firebaseUser}
+          me={profile}
+          stats={{
+            friends: contacts.filter((c) => !c.blocked).length,
+            chats: visibleThreads.length,
+            hiddenChats: hiddenThreads.length,
+            statuses: visibleStatuses.length,
+            calls: calls.length,
+            isInstalled,
+          }}
+          prefs={adminPrefs}
+          onChangePrefs={(next) => {
+            saveAdminPrefs(next);
+            setAdminPrefs(next);
+          }}
+          onReloadLocal={() => reloadLocalState(profile.uid)}
+          onClose={() => setAdminOpen(false)}
+        />
+      )}
 
       {(outgoingCall || incomingCall) && (
         <CallOverlay
