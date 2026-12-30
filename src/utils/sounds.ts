@@ -92,17 +92,28 @@ function playTone(
  */
 export function playMessageNotification(force = false): void {
   if (!force && !isSoundEnabled()) return;
-  const ctx = getAudioContext();
-  if (!ctx) return;
   try {
-    const now = ctx.currentTime;
-    playTone(ctx, 880, now, 0.14, 0.15, 'sine');
-    playTone(ctx, 1174.66, now + 0.085, 0.24, 0.14, 'triangle');
     if (navigator.vibrate) {
       navigator.vibrate([80, 40, 80]);
     }
   } catch {
-    // ignore autoplay restriction
+    // ignore
+  }
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  const trigger = () => {
+    try {
+      const now = ctx.currentTime;
+      playTone(ctx, 880, now, 0.14, 0.18, 'sine');
+      playTone(ctx, 1174.66, now + 0.085, 0.25, 0.16, 'triangle');
+    } catch {
+      // ignore autoplay restriction
+    }
+  };
+  if (ctx.state === 'suspended') {
+    ctx.resume().then(trigger).catch(() => {});
+  } else {
+    trigger();
   }
 }
 

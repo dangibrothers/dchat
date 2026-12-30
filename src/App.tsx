@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import {
+  Bell,
   BellOff,
   Check,
   CheckCheck,
@@ -25,7 +26,13 @@ import {
 import { auth, db } from './firebase';
 import { localDb } from './services/localDb';
 import { usePwaInstall } from './hooks/usePwaInstall';
-import { playMessageNotification, playMessageSent } from './utils/sounds';
+import {
+  getNotificationPermission,
+  requestNotificationPermission,
+  showSystemNotification,
+  updateAppUnreadBadge,
+} from './utils/notifications';
+import { playMessageNotification, playMessageSent, unlockAudio } from './utils/sounds';
 import { applyTheme, getSavedThemeId, type ThemeId } from './utils/themes';
 import {
   acceptGroupInvite,
@@ -179,11 +186,121 @@ export default function App() {
   const [forwardingMsg, setForwardingMsg] = useState<ChatMessage | null>(null);
   const [viewOnceMsg, setViewOnceMsg] = useState<ChatMessage | null>(null);
 
+  // Notifications & foreground in-app toast
+  const [notifPerm, setNotifPerm] = useState<NotificationPermission | 'unsupported'>(() =>
+    getNotificationPermission()
+  );
+  const [notifBannerDismissed, setNotifBannerDismissed] = useState(false);
+  const [msgToast, setMsgToast] = useState<{
+    chatId: string;
+    senderName: string;
+    senderPhoto?: string;
+    preview: string;
+  } | null>(null);
+  const msgToastTimerRef = useRef<number | null>(null);
+  const lastNotifiedCallIdRef = useRef<string | null>(null);
+
   // Refs for fresh closures inside snapshot callbacks
   const activeChatIdRef = useRef<string | null>(null);
   activeChatIdRef.current = activeChatId;
   const profileRef = useRef<UserProfile | null>(null);
   profileRef.current = profile;
+
+  const notifyIncomingMessage = useCallback(
+    (opts: {
+      chatId: string;
+      senderName: string;
+      senderPhoto?: string;
+      preview: string;
+      isOpen: boolean;
+      muted?: boolean;
+      hidden?: boolean;
+    }) => {
+      if (opts.muted || opts.hidden) return;
+      playMessageNotification();
+
+      if (document.hidden) {
+        void showSystemNotification({
+          title: opts.senderName || 'Dchat',
+          body: opts.preview,
+          chatId: opts.chatId,
+          tag: opts.chatId,
+        });
+      } else if (!opts.isOpen) {
+        setMsgToast({
+          chatId: opts.chatId,
+          senderName: opts.senderName || 'Dchat',
+          senderPhoto: opts.senderPhoto,
+          preview: opts.preview,
+        });
+        if (msgToastTimerRef.current) window.clearTimeout(msgToastTimerRef.current);
+        msgToastTimerRef.current = window.setTimeout(() => {
+          setMsgToast(null);
+          msgToastTimerRef.current = null;
+        }, 4500);
+      }
+    },
+    []
+  );
+
+  // Unlock sound on first interaction & listen for notification click deep-links
+  useEffect(() => {
+    const onFirstGesture = () => unlockAudio();
+    window.addEventListener('pointerdown', onFirstGesture, { once: true, passive: true });
+    window.addEventListener('touchstart', onFirstGesture, { once: true, passive: true });
+    window.addEventListener('keydown', onFirstGesture, { once: true, passive: true });
+
+    const openFromNotification = (chatId?: string) => {
+      if (!chatId) return;
+      setActiveTab('chats');
+      setActiveChatId(chatId);
+      setMsgToast(null);
+    };
+
+    const onSwMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'OPEN_CHAT' && typeof event.data.chatId === 'string') {
+        openFromNotification(event.data.chatId);
+      }
+    };
+    const onCustomOpenChat = (event: Event) => {
+      const detail = (event as CustomEvent<{ chatId?: string }>).detail;
+      openFromNotification(detail?.chatId);
+    };
+    const onVisibilitySync = () => {
+      if (!document.hidden) setNotifPerm(getNotificationPermission());
+    };
+
+    navigator.serviceWorker?.addEventListener?.('message', onSwMessage);
+    window.addEventListener('dchat-open-chat', onCustomOpenChat);
+    document.addEventListener('visibilitychange', onVisibilitySync);
+
+    return () => {
+      window.removeEventListener('pointerdown', onFirstGesture);
+      window.removeEventListener('touchstart', onFirstGesture);
+      window.removeEventListener('keydown', onFirstGesture);
+      navigator.serviceWorker?.removeEventListener?.('message', onSwMessage);
+      window.removeEventListener('dchat-open-chat', onCustomOpenChat);
+      document.removeEventListener('visibilitychange', onVisibilitySync);
+      if (msgToastTimerRef.current) window.clearTimeout(msgToastTimerRef.current);
+    };
+  }, []);
+
+  // Open ?chat=<id> deep-link once signed in
+  useEffect(() => {
+    if (!profile) return;
+    try {
+      const url = new URL(window.location.href);
+      const chatParam = url.searchParams.get('chat');
+      if (chatParam) {
+        setActiveTab('chats');
+        setActiveChatId(chatParam);
+        url.searchParams.delete('chat');
+        window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      }
+    } catch {
+      // ignore invalid URL
+    }
+  }, [profile]);
 
   const reloadLocalState = useCallback(async (uid: string) => {
     const [localChats, localContacts, localCalls] = await Promise.all([
@@ -342,9 +459,20 @@ export default function App() {
       subscribeStatuses(profile.uid, setStatuses),
       subscribeIncomingCalls(profile.uid, (list) => {
         if (list.length > 0 && !outgoingCall) {
-          setIncomingCall(list[0]);
+          const call = list[0];
+          setIncomingCall(call);
+          if (document.hidden && lastNotifiedCallIdRef.current !== call.id) {
+            lastNotifiedCallIdRef.current = call.id;
+            void showSystemNotification({
+              title: call.fromName || 'Incoming call',
+              body: call.callType === 'video' ? 'Incoming video call' : 'Incoming audio call',
+              tag: 'dchat-call',
+              requireInteraction: true,
+            });
+          }
         } else if (list.length === 0) {
           setIncomingCall(null);
+          lastNotifiedCallIdRef.current = null;
         }
       }),
     ];
@@ -424,9 +552,15 @@ export default function App() {
                 disappearingTimer: 0,
               }
         );
-        if (!existing?.muted && !existing?.hidden) {
-          playMessageNotification();
-        }
+        notifyIncomingMessage({
+          chatId: meta.chatId,
+          senderName: meta.senderName,
+          senderPhoto: meta.senderPhoto,
+          preview,
+          isOpen,
+          muted: existing?.muted,
+          hidden: existing?.hidden,
+        });
         await reloadLocalState(me.uid);
       },
       onProgress: async (u) => {
@@ -498,7 +632,7 @@ export default function App() {
         await reloadLocalState(me.uid);
       },
     });
-  }, [profile, reloadLocalState]);
+  }, [profile, reloadLocalState, notifyIncomingMessage]);
 
   // Burn-After-Delivery Relay Inbox Processor
   useEffect(() => {
@@ -582,25 +716,16 @@ export default function App() {
             status: isOpen ? 'seen' : 'delivered',
           }).catch(() => {});
 
-          // Play incoming message notification sound + optional browser notification (respect mute & hidden privacy)
-          if (!nextThread.muted && !nextThread.hidden) {
-            playMessageNotification();
-            if (
-              document.hidden &&
-              typeof Notification !== 'undefined' &&
-              Notification.permission === 'granted'
-            ) {
-              try {
-                new Notification(msg.senderName || 'New message on Dchat', {
-                  body: preview,
-                  icon: '/icon-192.png',
-                  tag: msg.chatId,
-                });
-              } catch {
-                // ignore notification constructor restriction on mobile Chrome
-              }
-            }
-          }
+          // Sound + OS notification (via Service Worker) or foreground toast (respect mute & hidden privacy)
+          notifyIncomingMessage({
+            chatId: msg.chatId,
+            senderName: msg.senderName,
+            senderPhoto: msg.senderPhoto,
+            preview,
+            isOpen,
+            muted: nextThread.muted,
+            hidden: nextThread.hidden,
+          });
 
           await reloadLocalState(me.uid);
         } else if (env.kind === 'receipt') {
@@ -687,7 +812,7 @@ export default function App() {
       }
     });
     return () => unsub();
-  }, [profile, reloadLocalState]);
+  }, [profile, reloadLocalState, notifyIncomingMessage]);
 
   // Periodic purge of disappearing messages
   useEffect(() => {
@@ -1201,6 +1326,19 @@ export default function App() {
     return statuses.filter((s) => allowed.has(s.ownerUid) && Array.isArray(s.viewers));
   }, [statuses, contacts, profile]);
 
+  const totalUnread = useMemo(
+    () => visibleThreads.reduce((acc, t) => acc + (t.unreadCount || 0), 0),
+    [visibleThreads]
+  );
+  const hiddenUnread = useMemo(
+    () => hiddenThreads.reduce((acc, t) => acc + (t.unreadCount || 0), 0),
+    [hiddenThreads]
+  );
+
+  useEffect(() => {
+    updateAppUnreadBadge(profile ? totalUnread : 0);
+  }, [profile, totalUnread]);
+
   // Loading splash
   if (!authReady) {
     return (
@@ -1234,14 +1372,50 @@ export default function App() {
     );
   }
 
-  const totalUnread = visibleThreads.reduce((acc, t) => acc + (t.unreadCount || 0), 0);
-  const hiddenUnread = hiddenThreads.reduce((acc, t) => acc + (t.unreadCount || 0), 0);
-
   return (
     <div
       className="h-full w-full flex bg-[#f0f2f5] dark:bg-[#0b141a] overflow-hidden"
       onClick={() => headerMenuOpen && setHeaderMenuOpen(false)}
     >
+      {/* Floating in-app notification toast */}
+      {msgToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-3 left-1/2 -translate-x-1/2 z-[60] w-[calc(100%-24px)] max-w-sm animate-fade-up"
+        >
+          <div
+            onClick={() => {
+              setActiveTab('chats');
+              setActiveChatId(msgToast.chatId);
+              setMsgToast(null);
+            }}
+            className="flex items-center gap-3 px-3.5 py-2.5 rounded-2xl bg-white/95 dark:bg-[#202c33]/95 backdrop-blur shadow-2xl border border-[#e9edef] dark:border-[#2a3942] cursor-pointer active:scale-[0.98] transition"
+          >
+            <Avatar src={msgToast.senderPhoto} name={msgToast.senderName} size="sm" />
+            <div className="flex-1 min-w-0">
+              <p className="text-[13px] font-bold text-[#111b21] dark:text-[#e9edef] truncate">
+                {msgToast.senderName}
+              </p>
+              <p className="text-xs text-[#54656f] dark:text-[#aebac1] truncate">
+                {msgToast.preview}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setMsgToast(null);
+              }}
+              aria-label="Dismiss notification"
+              className="p-1.5 rounded-full text-[#667781] dark:text-[#8696a0] hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Left Sidebar (Full screen on mobile when no chat open) */}
       <aside
         className={`${
@@ -1425,6 +1599,37 @@ export default function App() {
               type="button"
               onClick={() => setInstallBannerDismissed(true)}
               aria-label="Dismiss install banner"
+              className="p-1 text-[#667781] dark:text-[#aebac1] hover:opacity-75"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* Compact Notification Permission Banner (shown only while permission is not yet decided) */}
+        {notifPerm === 'default' && !notifBannerDismissed && (
+          <div className="px-3 py-2 dc-bg-soft border-b border-[#e9edef] dark:border-[#222d34] flex items-center gap-2.5 shrink-0">
+            <span className="w-7 h-7 rounded-lg dc-bg-primary text-white flex items-center justify-center shrink-0">
+              <Bell className="w-3.5 h-3.5" />
+            </span>
+            <p className="flex-1 text-xs font-semibold text-[#111b21] dark:text-[#e9edef] truncate">
+              Turn on notifications
+            </p>
+            <button
+              type="button"
+              onClick={async () => {
+                unlockAudio();
+                const res = await requestNotificationPermission();
+                setNotifPerm(res);
+              }}
+              className="px-3.5 py-1 rounded-full dc-bg-primary text-white text-[11px] font-semibold shrink-0 transition active:scale-95"
+            >
+              Enable
+            </button>
+            <button
+              type="button"
+              onClick={() => setNotifBannerDismissed(true)}
+              aria-label="Dismiss notification banner"
               className="p-1 text-[#667781] dark:text-[#aebac1] hover:opacity-75"
             >
               <X className="w-3.5 h-3.5" />

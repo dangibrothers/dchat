@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dchat-pwa-v3';
+const CACHE_NAME = 'dchat-pwa-v4';
 const STATIC_ASSETS = [
   '/',
   '/manifest.webmanifest',
@@ -74,12 +74,20 @@ self.addEventListener('fetch', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
+  const chatId = event.notification?.data?.chatId || '';
+  const targetUrl = event.notification?.data?.url || (chatId ? `/?chat=${encodeURIComponent(chatId)}` : '/');
+
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
       for (const client of clients) {
-        if ('focus' in client) return client.focus();
+        if ('focus' in client) {
+          if (chatId) {
+            client.postMessage({ type: 'OPEN_CHAT', chatId });
+          }
+          return client.focus();
+        }
       }
-      return self.clients.openWindow('/');
+      return self.clients.openWindow(targetUrl);
     })
   );
 });
