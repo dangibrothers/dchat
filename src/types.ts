@@ -111,6 +111,13 @@ export interface ChatMessage {
   status: MessageStatus;
   timestamp: number;
   expiresAt?: number;
+  // Direct device-to-device transfer metadata (zero cloud database storage)
+  localMediaId?: string;
+  transferMode?: 'direct' | 'relay';
+  transferState?: 'connecting' | 'transferring' | 'completed' | 'waiting' | 'failed' | 'canceled';
+  transferProgress?: number; // 0..100
+  transferredBytes?: number;
+  transferError?: string;
 }
 
 export interface ChatThread {

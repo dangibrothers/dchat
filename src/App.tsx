@@ -76,7 +76,7 @@ import { AuthScreen } from './components/AuthScreen';
 import { Avatar } from './components/Avatar';
 import { CallOverlay } from './components/CallOverlay';
 import { CallsTab } from './components/CallsTab';
-import { ChatWindow } from './components/ChatWindow';
+import { ChatWindow, type DirectFileInput } from './components/ChatWindow';
 import { hasVaultPin, HiddenVaultModal } from './components/HiddenVaultModal';
 import { InstallModal } from './components/InstallModal';
 import {
@@ -88,6 +88,16 @@ import {
   ViewOnceModal,
 } from './components/Modals';
 import { StatusTab } from './components/StatusTab';
+import {
+  cancelDirectTransfer,
+  handleP2PSignal,
+  isP2PSignalPayload,
+  registerLocalObjectUrl,
+  retryDirectTransfer,
+  setP2PTransferCallbacks,
+  startDirectFileTransfer,
+  type P2PTransferMeta,
+} from './services/p2pFileTransfer';
 
 export default function App() {
   const [darkMode, setDarkMode] = useState<boolean>(() => {
@@ -341,6 +351,155 @@ export default function App() {
     return () => unsubs.forEach((u) => u());
   }, [profile, outgoingCall]);
 
+  // Wire Direct Device-to-Device (Zero-Database) File & Video Transfer Callbacks
+  useEffect(() => {
+    if (!profile) return;
+    setP2PTransferCallbacks({
+      onIncomingMeta: async (meta: P2PTransferMeta) => {
+        const me = profileRef.current;
+        if (!me) return;
+        const prior = await localDb.getMessage(me.uid, meta.messageId);
+        if (prior) return;
+        const isOpen = activeChatIdRef.current === meta.chatId;
+        const incomingMsg: ChatMessage = {
+          id: meta.messageId,
+          chatId: meta.chatId,
+          senderUid: meta.senderUid,
+          senderName: meta.senderName,
+          senderPhoto: meta.senderPhoto || '',
+          type: meta.type,
+          text: meta.text,
+          fileName: meta.fileName,
+          fileSize: meta.fileSize,
+          mimeType: meta.mimeType,
+          durationSec: meta.durationSec,
+          waveform: meta.waveform,
+          replyTo: meta.replyTo,
+          reactions: {},
+          forwarded: meta.forwarded,
+          viewOnce: meta.viewOnce,
+          status: isOpen ? 'seen' : 'delivered',
+          timestamp: meta.timestamp,
+          expiresAt: meta.expiresAt,
+          localMediaId: meta.messageId,
+          transferMode: 'direct',
+          transferState: 'connecting',
+          transferProgress: 0,
+          transferredBytes: 0,
+        };
+        await localDb.saveMessage(me.uid, incomingMsg);
+        const allChats = await localDb.getChats(me.uid);
+        const existing = allChats.find((t) => t.chatId === meta.chatId);
+        const preview =
+          meta.type === 'video'
+            ? meta.fileName || 'Video'
+            : meta.type === 'audio'
+              ? 'Voice note'
+              : meta.fileName || meta.type;
+        await localDb.saveChat(
+          me.uid,
+          existing
+            ? {
+                ...existing,
+                lastMessageText: preview,
+                lastMessageType: meta.type,
+                lastMessageTime: meta.timestamp,
+                lastMessageSenderUid: meta.senderUid,
+                lastMessageStatus: isOpen ? 'seen' : 'delivered',
+                unreadCount: isOpen ? 0 : (existing.unreadCount || 0) + 1,
+              }
+            : {
+                chatId: meta.chatId,
+                isGroup: !meta.chatId.includes('_'),
+                peerUid: meta.senderUid,
+                name: meta.senderName,
+                photoURL: meta.senderPhoto || '',
+                members: [me.uid, meta.senderUid],
+                lastMessageText: preview,
+                lastMessageType: meta.type,
+                lastMessageTime: meta.timestamp,
+                lastMessageSenderUid: meta.senderUid,
+                lastMessageStatus: isOpen ? 'seen' : 'delivered',
+                unreadCount: isOpen ? 0 : 1,
+                disappearingTimer: 0,
+              }
+        );
+        if (!existing?.muted && !existing?.hidden) {
+          playMessageNotification();
+        }
+        await reloadLocalState(me.uid);
+      },
+      onProgress: async (u) => {
+        const me = profileRef.current;
+        if (!me) return;
+        // Smooth live UI update without hammering IndexedDB on every 16 KB chunk
+        if (activeChatIdRef.current === u.chatId) {
+          setActiveMessages((prev) =>
+            prev.map((m) =>
+              m.id === u.messageId
+                ? {
+                    ...m,
+                    transferState: u.state,
+                    transferProgress: u.progress,
+                    transferredBytes: u.transferredBytes,
+                    transferError: u.error,
+                    status:
+                      u.state === 'completed' && u.direction === 'send' ? 'delivered' : m.status,
+                  }
+                : m
+            )
+          );
+        }
+        if (u.state !== 'transferring') {
+          const existing = await localDb.getMessage(me.uid, u.messageId);
+          if (existing) {
+            await localDb.saveMessage(me.uid, {
+              ...existing,
+              transferState: u.state,
+              transferProgress: u.progress,
+              transferredBytes: u.transferredBytes,
+              transferError: u.error,
+              status:
+                u.state === 'completed' && u.direction === 'send' ? 'delivered' : existing.status,
+            });
+            await reloadLocalState(me.uid);
+          }
+        }
+      },
+      onReceivedComplete: async (meta, blob) => {
+        const me = profileRef.current;
+        if (!me) return;
+        await localDb.saveMediaBlob(me.uid, {
+          id: meta.messageId,
+          chatId: meta.chatId,
+          blob,
+          mimeType: meta.mimeType,
+          fileName: meta.fileName,
+          fileSize: blob.size,
+          createdAt: Date.now(),
+        });
+        const existing = await localDb.getMessage(me.uid, meta.messageId);
+        if (existing) {
+          await localDb.saveMessage(me.uid, {
+            ...existing,
+            fileSize: blob.size,
+            localMediaId: meta.messageId,
+            transferState: 'completed',
+            transferProgress: 100,
+            transferredBytes: blob.size,
+            transferError: undefined,
+          });
+        }
+        const isOpen = activeChatIdRef.current === meta.chatId;
+        await sendRelayEnvelope(me.uid, meta.senderUid, meta.chatId, 'receipt', {
+          messageId: meta.messageId,
+          status: isOpen ? 'seen' : 'delivered',
+        }).catch(() => {});
+        await reloadLocalState(me.uid);
+      },
+    });
+  }, [profile, reloadLocalState]);
+
   // Burn-After-Delivery Relay Inbox Processor
   useEffect(() => {
     if (!profile) return;
@@ -351,6 +510,12 @@ export default function App() {
       try {
         const data = JSON.parse(env.payload);
         if (!data || typeof data !== 'object') return;
+
+        if (env.kind === 'message' && isP2PSignalPayload(data)) {
+          // Ephemeral direct file/video transfer signaling — never saved as a text message
+          await handleP2PSignal(me.uid, env.fromUid, env.chatId, data);
+          return;
+        }
 
         if (env.kind === 'message') {
           const msg = data as ChatMessage;
@@ -698,6 +863,126 @@ export default function App() {
     } catch (err) {
       console.error('Send error:', err);
     }
+  };
+
+  // Send videos, big files (> 420 KB), and voice notes cleanly:
+  // - ALL videos & any file/voice note > 420 KB stream DIRECTLY P2P (zero cloud DB storage!)
+  // - Small voice notes / small files <= 420 KB go through Burn-After-Delivery relay so offline friends still receive them
+  const handleSendFileDirect = async (targetThread: ChatThread, input: DirectFileInput) => {
+    if (!profile) return;
+    const now = Date.now();
+    const id = `m_${now}_${Math.random().toString(36).slice(2, 8)}`;
+    const expiresAt =
+      targetThread.disappearingTimer > 0
+        ? now + targetThread.disappearingTimer * 1000
+        : undefined;
+    const useDirect = input.type === 'video' || input.blob.size > 420_000;
+
+    const preview =
+      input.type === 'audio'
+        ? 'Voice note'
+        : input.type === 'video'
+          ? input.fileName || 'Video'
+          : input.fileName || input.type;
+
+    if (!useDirect) {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error('Could not read file'));
+        reader.readAsDataURL(input.blob);
+      });
+      await handleSendMessage(targetThread, {
+        type: input.type,
+        text: input.text,
+        mediaDataUrl: dataUrl,
+        fileName: input.fileName,
+        fileSize: input.blob.size,
+        mimeType: input.mimeType,
+        durationSec: input.durationSec,
+        waveform: input.waveform,
+        replyTo: input.replyTo,
+      });
+      return;
+    }
+
+    // Save locally on sender's device so sender can replay/download immediately
+    registerLocalObjectUrl(id, input.blob);
+    await localDb.saveMediaBlob(profile.uid, {
+      id,
+      chatId: targetThread.chatId,
+      blob: input.blob,
+      mimeType: input.mimeType,
+      fileName: input.fileName,
+      fileSize: input.blob.size,
+      createdAt: now,
+    });
+
+    const msg: ChatMessage = {
+      id,
+      chatId: targetThread.chatId,
+      senderUid: profile.uid,
+      senderName: profile.displayName,
+      senderPhoto: profile.photoURL || '',
+      type: input.type,
+      text: input.text,
+      fileName: input.fileName,
+      fileSize: input.blob.size,
+      mimeType: input.mimeType,
+      durationSec: input.durationSec,
+      waveform: input.waveform,
+      replyTo: input.replyTo,
+      reactions: {},
+      status: 'sending',
+      timestamp: now,
+      expiresAt,
+      localMediaId: id,
+      transferMode: 'direct',
+      transferState: 'connecting',
+      transferProgress: 0,
+      transferredBytes: 0,
+    };
+
+    await localDb.saveMessage(profile.uid, msg);
+    playMessageSent();
+    await localDb.saveChat(profile.uid, {
+      ...targetThread,
+      lastMessageText: preview,
+      lastMessageType: input.type,
+      lastMessageTime: now,
+      lastMessageSenderUid: profile.uid,
+      lastMessageStatus: 'sending',
+    });
+    await reloadLocalState(profile.uid);
+
+    const recipients = getRecipients(targetThread);
+    await startDirectFileTransfer(profile, recipients, input.blob, {
+      messageId: id,
+      chatId: targetThread.chatId,
+      senderUid: profile.uid,
+      senderName: profile.displayName,
+      senderPhoto: profile.photoURL || '',
+      type: input.type,
+      text: input.text,
+      fileName: input.fileName,
+      fileSize: input.blob.size,
+      mimeType: input.mimeType,
+      durationSec: input.durationSec,
+      waveform: input.waveform,
+      replyTo: input.replyTo,
+      timestamp: now,
+      expiresAt,
+    });
+  };
+
+  const handleRetryTransfer = async (msg: ChatMessage) => {
+    if (!profile) return;
+    await retryDirectTransfer(profile, msg.id);
+  };
+
+  const handleCancelTransfer = (msg: ChatMessage) => {
+    if (!profile) return;
+    cancelDirectTransfer(profile.uid, msg.id);
   };
 
   const handleEditMessage = async (msg: ChatMessage, newText: string) => {
@@ -1444,6 +1729,9 @@ export default function App() {
             isBlocked={activeIsBlocked}
             onBack={() => setActiveChatId(null)}
             onSendMessage={(input) => handleSendMessage(activeThread, input)}
+            onSendFileDirect={(input) => handleSendFileDirect(activeThread, input)}
+            onRetryTransfer={handleRetryTransfer}
+            onCancelTransfer={handleCancelTransfer}
             onEditMessage={handleEditMessage}
             onDeleteForEveryone={handleDeleteForEveryone}
             onReact={handleReact}

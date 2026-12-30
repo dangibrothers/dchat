@@ -7,6 +7,7 @@ import {
   Check,
   CheckCheck,
   Clock,
+  Download,
   Edit3,
   Eye,
   EyeOff,
@@ -46,9 +47,22 @@ import {
   getDayDividerLabel,
   QUICK_EMOJIS,
 } from '../utils/format';
-import { readFileAsDataUrl, stripImageExif } from '../utils/stripExif';
+import { stripImageExif } from '../utils/stripExif';
+import { canRetryDirectTransfer, resolveLocalMediaUrl } from '../services/p2pFileTransfer';
 import { Avatar } from './Avatar';
+import { VideoBubbleCard, VideoPlayerModal } from './VideoPlayer';
 import { VoicePlayer, VoiceRecorder } from './VoiceRecorder';
+
+export interface DirectFileInput {
+  type: MessageType;
+  text: string;
+  blob: Blob;
+  fileName: string;
+  mimeType: string;
+  durationSec?: number;
+  waveform?: number[];
+  replyTo?: ReplyRef;
+}
 
 interface ChatWindowProps {
   me: UserProfile;
@@ -69,6 +83,9 @@ interface ChatWindowProps {
     replyTo?: ReplyRef;
     viewOnce?: boolean;
   }) => void;
+  onSendFileDirect: (input: DirectFileInput) => void;
+  onRetryTransfer: (msg: ChatMessage) => void;
+  onCancelTransfer: (msg: ChatMessage) => void;
   onEditMessage: (msg: ChatMessage, newText: string) => void;
   onDeleteForEveryone: (msg: ChatMessage) => void;
   onReact: (msg: ChatMessage, emoji: string) => void;
@@ -92,6 +109,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   isBlocked,
   onBack,
   onSendMessage,
+  onSendFileDirect,
+  onRetryTransfer,
+  onCancelTransfer,
   onEditMessage,
   onDeleteForEveryone,
   onReact,
@@ -115,6 +135,40 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   const [timerMenuOpen, setTimerMenuOpen] = useState(false);
   const [activeMsgMenu, setActiveMsgMenu] = useState<string | null>(null);
   const [attachError, setAttachError] = useState('');
+  const [mediaUrls, setMediaUrls] = useState<Record<string, string>>({});
+  const [playingVideo, setPlayingVideo] = useState<{ src: string; fileName?: string; fileSize?: number } | null>(null);
+
+  // Hydrate locally persisted device Blob URLs for videos, files & voice notes
+  useEffect(() => {
+    let cancelled = false;
+    const toLoad = messages.filter(
+      (m) =>
+        (m.type === 'video' || m.type === 'document' || m.type === 'audio' || m.type === 'image') &&
+        !m.mediaDataUrl &&
+        m.localMediaId &&
+        !mediaUrls[m.id] &&
+        (m.senderUid === me.uid || m.transferState === 'completed')
+    );
+    if (toLoad.length === 0) return;
+    Promise.all(
+      toLoad.map(async (m) => ({
+        id: m.id,
+        url: await resolveLocalMediaUrl(me.uid, m),
+      }))
+    ).then((results) => {
+      if (cancelled) return;
+      const patch: Record<string, string> = {};
+      results.forEach(({ id, url }) => {
+        if (url) patch[id] = url;
+      });
+      if (Object.keys(patch).length > 0) {
+        setMediaUrls((prev) => ({ ...prev, ...patch }));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [messages, me.uid]);
 
   // Swipe-to-reply tracking
   const swipeStartXRef = useRef<number | null>(null);
@@ -172,8 +226,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     try {
       if (kind === 'image' || kind === 'viewOnceImage') {
         const { dataUrl, mimeType } = await stripImageExif(file, {
-          maxDimension: 960,
-          quality: 0.72,
+          maxDimension: 1080,
+          quality: 0.78,
         });
         onSendMessage({
           type: 'image',
@@ -185,25 +239,31 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           replyTo: replyTo || undefined,
         });
       } else if (kind === 'video') {
-        const dataUrl = await readFileAsDataUrl(file, 550_000);
-        onSendMessage({
+        // Big videos always stream directly device-to-device (zero cloud DB storage)
+        if (file.size > 500 * 1024 * 1024) {
+          setAttachError('Maximum video size is 500 MB.');
+          return;
+        }
+        onSendFileDirect({
           type: 'video',
           text: '',
-          mediaDataUrl: dataUrl,
-          fileName: file.name,
-          fileSize: file.size,
-          mimeType: file.type,
+          blob: file,
+          fileName: file.name || 'video.mp4',
+          mimeType: file.type || 'video/mp4',
           replyTo: replyTo || undefined,
         });
       } else {
-        const dataUrl = await readFileAsDataUrl(file, 550_000);
-        onSendMessage({
+        // Any document / file up to 500 MB sent directly device-to-device
+        if (file.size > 500 * 1024 * 1024) {
+          setAttachError('Maximum file size is 500 MB.');
+          return;
+        }
+        onSendFileDirect({
           type: 'document',
           text: '',
-          mediaDataUrl: dataUrl,
-          fileName: file.name,
-          fileSize: file.size,
-          mimeType: file.type,
+          blob: file,
+          fileName: file.name || 'file',
+          mimeType: file.type || 'application/octet-stream',
           replyTo: replyTo || undefined,
         });
       }
@@ -527,46 +587,167 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                       <EyeOff className="w-4 h-4" />
                       <span>{msg.viewOnceOpened ? 'Opened' : 'View-once photo'}</span>
                     </button>
-                  ) : msg.type === 'image' && msg.mediaDataUrl ? (
+                  ) : msg.type === 'image' && (msg.mediaDataUrl || mediaUrls[msg.id]) ? (
                     <img
-                      src={msg.mediaDataUrl}
+                      src={msg.mediaDataUrl || mediaUrls[msg.id]}
                       alt={msg.fileName || 'Photo'}
                       className="rounded-lg max-h-72 object-cover mb-1"
                     />
-                  ) : msg.type === 'video' && msg.mediaDataUrl ? (
-                    <video
-                      src={msg.mediaDataUrl}
-                      controls
-                      className="rounded-lg max-h-72 mb-1"
+                  ) : msg.type === 'video' ? (
+                    <VideoBubbleCard
+                      src={msg.mediaDataUrl || mediaUrls[msg.id]}
+                      fileName={msg.fileName}
+                      fileSize={msg.fileSize}
+                      durationSec={msg.durationSec}
+                      transferState={msg.transferState}
+                      transferProgress={msg.transferProgress}
+                      transferredBytes={msg.transferredBytes}
+                      isOwn={isOwn}
+                      canRetry={isOwn && canRetryDirectTransfer(msg.id)}
+                      onCancel={() => onCancelTransfer(msg)}
+                      onRetry={() => onRetryTransfer(msg)}
+                      onOpenPlayer={() => {
+                        const s = msg.mediaDataUrl || mediaUrls[msg.id];
+                        if (s) {
+                          setPlayingVideo({
+                            src: s,
+                            fileName: msg.fileName,
+                            fileSize: msg.fileSize,
+                          });
+                        }
+                      }}
                     />
-                  ) : msg.type === 'audio' && msg.mediaDataUrl ? (
+                  ) : msg.type === 'audio' ? (
                     <VoicePlayer
-                      src={msg.mediaDataUrl}
+                      src={msg.mediaDataUrl || mediaUrls[msg.id]}
                       durationSec={msg.durationSec}
                       waveform={msg.waveform}
+                      fileSize={msg.fileSize}
                       isOwn={isOwn}
+                      transferState={msg.transferState}
+                      transferProgress={msg.transferProgress}
+                      canRetry={isOwn && canRetryDirectTransfer(msg.id)}
+                      onCancel={() => onCancelTransfer(msg)}
+                      onRetry={() => onRetryTransfer(msg)}
                     />
-                  ) : msg.type === 'document' && msg.mediaDataUrl ? (
-                    <a
-                      href={msg.mediaDataUrl}
-                      download={msg.fileName || 'document'}
-                      className="flex items-center gap-2.5 p-2 rounded-lg bg-black/5 dark:bg-black/20 hover:bg-black/10 transition mb-1"
-                    >
-                      <FileText className="w-7 h-7 dc-text-primary shrink-0" />
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold truncate max-w-[180px]">
-                          {msg.fileName || 'Document'}
-                        </p>
-                        <p className="text-[10px] text-[#667781] dark:text-[#8696a0]">
-                          {formatFileSize(msg.fileSize)}
-                        </p>
-                      </div>
-                    </a>
+                  ) : msg.type === 'document' ? (
+                    (() => {
+                      const docUrl = msg.mediaDataUrl || mediaUrls[msg.id];
+                      const busy =
+                        msg.transferState === 'connecting' || msg.transferState === 'transferring';
+                      const failed =
+                        msg.transferState === 'waiting' ||
+                        msg.transferState === 'failed' ||
+                        msg.transferState === 'canceled';
+                      return (
+                        <div className="min-w-[220px] sm:min-w-[255px] rounded-xl bg-black/5 dark:bg-black/25 p-2.5 mb-1 space-y-2">
+                          <div className="flex items-center gap-2.5">
+                            <span className="w-10 h-10 rounded-xl dc-bg-primary text-white flex items-center justify-center shrink-0 shadow-sm">
+                              <FileText className="w-5 h-5" />
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-semibold truncate">
+                                {msg.fileName || 'Document'}
+                              </p>
+                              <p className="text-[10px] text-[#667781] dark:text-[#8696a0] tabular-nums">
+                                {busy
+                                  ? `${msg.transferProgress || 0}% · ${formatFileSize(msg.transferredBytes || 0)} / ${formatFileSize(msg.fileSize)}`
+                                  : formatFileSize(msg.fileSize)}
+                              </p>
+                            </div>
+                            {busy ? (
+                              <button
+                                type="button"
+                                onClick={() => onCancelTransfer(msg)}
+                                aria-label="Cancel transfer"
+                                className="w-8 h-8 rounded-full bg-black/10 dark:bg-white/15 flex items-center justify-center shrink-0 hover:bg-red-500/20"
+                              >
+                                <X className="w-4 h-4" />
+                              </button>
+                            ) : docUrl ? (
+                              <a
+                                href={docUrl}
+                                download={msg.fileName || 'file'}
+                                aria-label="Download file"
+                                className="w-8 h-8 rounded-full bg-black/10 dark:bg-white/15 hover:bg-black/20 flex items-center justify-center shrink-0 transition"
+                              >
+                                <Download className="w-4 h-4" />
+                              </a>
+                            ) : failed && isOwn && canRetryDirectTransfer(msg.id) ? (
+                              <button
+                                type="button"
+                                onClick={() => onRetryTransfer(msg)}
+                                className="px-2.5 py-1 rounded-full dc-bg-primary text-white text-[10px] font-semibold shrink-0"
+                              >
+                                Retry
+                              </button>
+                            ) : null}
+                          </div>
+                          {busy && (
+                            <div className="h-1.5 rounded-full bg-black/10 dark:bg-white/15 overflow-hidden">
+                              <div
+                                className="h-full dc-bg-primary transition-all duration-150"
+                                style={{ width: `${Math.max(4, msg.transferProgress || 0)}%` }}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()
                   ) : (
                     <p className="whitespace-pre-wrap break-words leading-relaxed pr-12">
                       {msg.text}
                     </p>
                   )}
+
+                  {/* Direct Transfer Status Helper (clean, jargon-free) */}
+                  {!msg.deletedForEveryone &&
+                    msg.transferMode === 'direct' &&
+                    msg.transferState &&
+                    msg.transferState !== 'completed' && (
+                      <div className="flex items-center justify-between gap-2 text-[10px] mt-0.5 mb-0.5">
+                        <span
+                          className={
+                            msg.transferState === 'failed' || msg.transferState === 'waiting'
+                              ? 'text-amber-600 dark:text-amber-400 font-medium'
+                              : 'dc-text-dark font-medium'
+                          }
+                        >
+                          {msg.transferState === 'connecting'
+                            ? 'Connecting…'
+                            : msg.transferState === 'transferring'
+                              ? `${isOwn ? 'Sending' : 'Receiving'} ${msg.transferProgress || 0}%`
+                              : msg.transferState === 'waiting'
+                                ? msg.transferError || 'Waiting for friend to open chat'
+                                : msg.transferState === 'canceled'
+                                  ? 'Canceled'
+                                  : msg.transferError || 'Could not send'}
+                        </span>
+                        {(msg.transferState === 'waiting' ||
+                          msg.transferState === 'failed' ||
+                          msg.transferState === 'canceled') &&
+                          isOwn &&
+                          canRetryDirectTransfer(msg.id) && (
+                            <button
+                              type="button"
+                              onClick={() => onRetryTransfer(msg)}
+                              className="font-semibold dc-text-dark hover:underline"
+                            >
+                              Retry
+                            </button>
+                          )}
+                        {(msg.transferState === 'connecting' ||
+                          msg.transferState === 'transferring') && (
+                          <button
+                            type="button"
+                            onClick={() => onCancelTransfer(msg)}
+                            className="font-semibold text-red-500 hover:underline"
+                          >
+                            Cancel
+                          </button>
+                        )}
+                      </div>
+                    )}
 
                   {/* Time + Edited + Ticks */}
                   <div className="flex items-center justify-end gap-1 mt-0.5 text-[10px] text-[#667781] dark:text-[#aebac1]">
@@ -734,12 +915,15 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           {recording ? (
             <VoiceRecorder
               onCancel={() => setRecording(false)}
-              onSend={(dataUrl, durationSec, waveform) => {
+              onSend={(blob, durationSec, waveform, mimeType) => {
                 setRecording(false);
-                onSendMessage({
+                const ext = mimeType.includes('mp4') ? 'm4a' : mimeType.includes('ogg') ? 'ogg' : 'webm';
+                onSendFileDirect({
                   type: 'audio',
                   text: 'Voice note',
-                  mediaDataUrl: dataUrl,
+                  blob,
+                  fileName: `voice-note-${Date.now()}.${ext}`,
+                  mimeType,
                   durationSec,
                   waveform,
                   replyTo: replyTo || undefined,
@@ -823,6 +1007,15 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
             </>
           )}
         </div>
+      )}
+
+      {playingVideo && (
+        <VideoPlayerModal
+          src={playingVideo.src}
+          fileName={playingVideo.fileName}
+          fileSize={playingVideo.fileSize}
+          onClose={() => setPlayingVideo(null)}
+        />
       )}
     </div>
   );

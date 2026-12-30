@@ -2,11 +2,21 @@ import type { CallLogEntry, ChatMessage, ChatThread, Contact } from '../types';
 
 /**
  * Local-First Storage powered by IndexedDB (web & Android WebView).
- * All chat history, media payloads, contacts, and call logs live solely on the user's device.
- * For native SQLite on Android, swap store adapters with @capacitor-community/sqlite using the same schema.
+ * All chat history, media blobs, contacts, and call logs live solely on the user's device.
+ * Zero big files or videos are ever stored in the cloud database.
  */
 const DB_NAME_PREFIX = 'dchat_local_v1_';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
+
+export interface LocalMediaRecord {
+  id: string;
+  chatId: string;
+  blob: Blob;
+  mimeType: string;
+  fileName?: string;
+  fileSize: number;
+  createdAt: number;
+}
 
 let activeDb: IDBDatabase | null = null;
 let activeOwnerUid: string | null = null;
@@ -36,12 +46,20 @@ function openDbForUser(uid: string): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains('calls')) {
         db.createObjectStore('calls', { keyPath: 'id' });
       }
+      if (!db.objectStoreNames.contains('media')) {
+        const mediaStore = db.createObjectStore('media', { keyPath: 'id' });
+        mediaStore.createIndex('by_chat', 'chatId', { unique: false });
+      }
     };
     req.onsuccess = () => {
       activeDb = req.result;
+      activeDb.onversionchange = () => {
+        activeDb?.close();
+        activeDb = null;
+      };
       resolve(req.result);
     };
-    req.onerror = () => reject(req.error || new Error('Failed to open local database'));
+    req.onerror = () => reject(req.error || new Error('Failed to open local storage'));
   });
 }
 
@@ -96,9 +114,13 @@ export const localDb = {
     const msgs = await localDb.getMessages(uid, chatId);
     const db = await openDbForUser(uid);
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction('messages', 'readwrite');
-      const store = tx.objectStore('messages');
-      msgs.forEach((m) => store.delete(m.id));
+      const tx = db.transaction(['messages', 'media'], 'readwrite');
+      const msgStore = tx.objectStore('messages');
+      const mediaStore = tx.objectStore('media');
+      msgs.forEach((m) => {
+        msgStore.delete(m.id);
+        if (m.localMediaId) mediaStore.delete(m.localMediaId);
+      });
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
@@ -131,7 +153,10 @@ export const localDb = {
         })
     ),
   saveMessage: (uid: string, msg: ChatMessage) => putOne(uid, 'messages', msg),
-  deleteMessage: (uid: string, id: string) => deleteOne(uid, 'messages', id),
+  deleteMessage: async (uid: string, id: string) => {
+    await deleteOne(uid, 'messages', id);
+    await deleteOne(uid, 'media', id).catch(() => {});
+  },
   purgeExpiredMessages: async (uid: string): Promise<number> => {
     const all = await getAll<ChatMessage>(uid, 'messages');
     const now = Date.now();
@@ -139,14 +164,43 @@ export const localDb = {
     if (!expired.length) return 0;
     const db = await openDbForUser(uid);
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction('messages', 'readwrite');
+      const tx = db.transaction(['messages', 'media'], 'readwrite');
       const store = tx.objectStore('messages');
-      expired.forEach((m) => store.delete(m.id));
+      const mediaStore = tx.objectStore('media');
+      expired.forEach((m) => {
+        store.delete(m.id);
+        if (m.localMediaId) mediaStore.delete(m.localMediaId);
+      });
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
     return expired.length;
   },
+
+  // Local device-only media Blob storage (videos, big files, voice notes — NEVER uploaded to cloud DB)
+  saveMediaBlob: async (uid: string, record: LocalMediaRecord): Promise<boolean> => {
+    // Cap persisted IndexedDB blobs safely at 80 MB per file (larger files stay playable in current session + downloadable)
+    if (record.blob.size > 80 * 1024 * 1024) return false;
+    try {
+      await putOne(uid, 'media', record);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  getMediaBlob: (uid: string, id: string): Promise<LocalMediaRecord | undefined> =>
+    openDbForUser(uid)
+      .then(
+        (db) =>
+          new Promise<LocalMediaRecord | undefined>((resolve, reject) => {
+            const tx = db.transaction('media', 'readonly');
+            const req = tx.objectStore('media').get(id);
+            req.onsuccess = () => resolve(req.result as LocalMediaRecord | undefined);
+            req.onerror = () => reject(req.error);
+          })
+      )
+      .catch(() => undefined),
+  deleteMediaBlob: (uid: string, id: string) => deleteOne(uid, 'media', id).catch(() => {}),
 
   // Contacts
   getContacts: async (uid: string): Promise<Contact[]> => {
@@ -207,11 +261,12 @@ export const localDb = {
   wipeAll: async (uid: string) => {
     const db = await openDbForUser(uid);
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(['chats', 'messages', 'contacts', 'calls'], 'readwrite');
+      const tx = db.transaction(['chats', 'messages', 'contacts', 'calls', 'media'], 'readwrite');
       tx.objectStore('chats').clear();
       tx.objectStore('messages').clear();
       tx.objectStore('contacts').clear();
       tx.objectStore('calls').clear();
+      tx.objectStore('media').clear();
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
