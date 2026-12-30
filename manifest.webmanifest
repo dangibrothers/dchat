@@ -1,0 +1,33 @@
+{
+  "name": "Dchat — Private Messenger",
+  "short_name": "Dchat",
+  "description": "Dchat by Dangi Brothers — Privacy-first, email-based messaging with Burn-After-Delivery relay, hidden PIN-locked chats, local-first storage, encrypted backups, and WebRTC calls.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait-primary",
+  "background_color": "#0b141a",
+  "theme_color": "#008069",
+  "categories": ["social", "communication", "utilities"],
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
