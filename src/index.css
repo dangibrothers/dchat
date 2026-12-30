@@ -245,6 +245,26 @@
   scrollbar-width: none;
 }
 
+/* Floating reaction emoji burst for Games & Chatrooms */
+@keyframes floatReactionUp {
+  0% {
+    transform: translate(-50%, 0) scale(0.7);
+    opacity: 1;
+  }
+  70% {
+    transform: translate(-50%, -150px) scale(1.25);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate(-50%, -220px) scale(1.1);
+    opacity: 0;
+  }
+}
+.dc-float-reaction {
+  animation: floatReactionUp 1.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
 /* Smooth theme color transitions */
 header, nav, .dc-bg-primary, .dc-bg-dark, .dc-bg-soft, .dc-bubble-out {
   transition: background-color 0.25s ease, color 0.25s ease, border-color 0.25s ease;

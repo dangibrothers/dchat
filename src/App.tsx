@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
+import { addDoc, collection, doc, getDoc } from 'firebase/firestore';
 import {
   Bell,
   BellOff,
@@ -8,6 +8,7 @@ import {
   CheckCheck,
   CircleDashed,
   Download,
+  Gamepad2,
   Lock,
   MessageSquare,
   Moon,
@@ -96,6 +97,10 @@ import {
 } from './components/Modals';
 import { StatusTab } from './components/StatusTab';
 import { AdminPanel } from './components/AdminPanel';
+import { GamesHubModal } from './components/GamesHubModal';
+import { ChatroomsModal } from './components/ChatroomsModal';
+import { GameStage } from './components/games/GameStage';
+import type { GameDef } from './data/gamesCatalog';
 import {
   isOwnerAdmin,
   loadAdminPrefs,
@@ -188,6 +193,10 @@ export default function App() {
   const [newGroupOpen, setNewGroupOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
+  const [gamesOpen, setGamesOpen] = useState(false);
+  const [roomsOpen, setRoomsOpen] = useState(false);
+  const [activeGame, setActiveGame] = useState<GameDef | null>(null);
+  const [activeGameRoomId, setActiveGameRoomId] = useState<string | null>(null);
   const [adminPrefs, setAdminPrefs] = useState<AdminLocalPrefs>(() => loadAdminPrefs());
   const isAdmin = isOwnerAdmin(firebaseUser);
   const [vaultOpen, setVaultOpen] = useState(false);
@@ -1617,6 +1626,26 @@ export default function App() {
           </div>
         )}
 
+        {/* Quick-Access Pills: 108+ Games & Public Chatrooms */}
+        <div className="px-3 py-2 grid grid-cols-2 gap-2 border-b border-[#e9edef] dark:border-[#222d34] bg-[#f7f8fa] dark:bg-[#162129] shrink-0">
+          <button
+            type="button"
+            onClick={() => setGamesOpen(true)}
+            className="py-2 px-3 rounded-2xl bg-gradient-to-r from-orange-500 to-rose-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition active:scale-95 hover:opacity-95"
+          >
+            <Gamepad2 className="w-4 h-4" />
+            <span>108+ Games</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setRoomsOpen(true)}
+            className="py-2 px-3 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition active:scale-95 hover:opacity-95"
+          >
+            <Users className="w-4 h-4" />
+            <span>Chatrooms</span>
+          </button>
+        </div>
+
         {/* Compact Phone Install Banner (hidden once installed or dismissed) */}
         {!isInstalled && !installBannerDismissed && (
           <div className="px-3 py-2 dc-bg-soft border-b border-[#e9edef] dark:border-[#222d34] flex items-center gap-2.5 shrink-0">
@@ -2192,6 +2221,74 @@ export default function App() {
           }}
           onReloadLocal={() => reloadLocalState(profile.uid)}
           onClose={() => setAdminOpen(false)}
+        />
+      )}
+
+      {gamesOpen && !activeGame && (
+        <GamesHubModal
+          onSelectGame={(g) => {
+            setActiveGame(g);
+            setActiveGameRoomId(null);
+          }}
+          onClose={() => setGamesOpen(false)}
+        />
+      )}
+
+      {roomsOpen && !activeGame && (
+        <ChatroomsModal
+          me={profile}
+          friends={contacts}
+          onPlayGame={(g, roomId) => {
+            setActiveGame(g);
+            setActiveGameRoomId(roomId || null);
+          }}
+          onClose={() => setRoomsOpen(false)}
+        />
+      )}
+
+      {activeGame && (
+        <GameStage
+          game={activeGame}
+          threads={threads}
+          onInviteToThread={(target, g) =>
+            handleSendMessage(target, {
+              type: 'text',
+              text: `${g.emoji} Join me to play ${g.name}! Open Dchat → 108+ Games → ${g.name}`,
+            })
+          }
+          onShareToRoom={
+            activeGameRoomId
+              ? (g) => {
+                  const safePhoto =
+                    profile.photoURL &&
+                    profile.photoURL.startsWith('https://') &&
+                    profile.photoURL.length <= 2048
+                      ? profile.photoURL
+                      : '';
+                  void addDoc(collection(db, 'chatRooms', activeGameRoomId, 'messages'), {
+                    senderUid: profile.uid,
+                    senderName: profile.displayName,
+                    senderUsername: profile.username,
+                    senderPhoto: safePhoto,
+                    text: `Join me to play ${g.name}!`,
+                    gameId: g.id,
+                    gameName: g.name,
+                    reaction: '',
+                    createdAt: Date.now(),
+                  }).catch(() => {});
+                }
+              : undefined
+          }
+          onBack={() => {
+            setActiveGame(null);
+            setActiveGameRoomId(null);
+          }}
+          onCloseAll={() => {
+            setActiveGame(null);
+            setActiveGameRoomId(null);
+            setGamesOpen(false);
+            setRoomsOpen(false);
+          }}
         />
       )}
 

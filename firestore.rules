@@ -257,6 +257,17 @@ service cloud.firestore {
         && isPosInt(data.createdAt);
     }
 
+    function isDefaultRoom(roomId) {
+      return roomId in ['general-hangout', 'gaming-lounge', 'ludo-and-cards', 'music-chill'];
+    }
+
+    function matchesDefaultRoomMeta(roomId, data) {
+      return (roomId == 'general-hangout' && data.name == 'General Hangout' && data.emoji == '🌍' && data.get('description', '') == 'Meet new people & make friends')
+        || (roomId == 'gaming-lounge' && data.name == 'Gaming Lounge' && data.emoji == '🎮' && data.get('description', '') == 'Find Ludo, Chess & Callbreak partners')
+        || (roomId == 'ludo-and-cards' && data.name == 'Ludo & Cards' && data.emoji == '🎲' && data.get('description', '') == 'Ludo, Snake & Ladder, Callbreak & Minus')
+        || (roomId == 'music-chill' && data.name == 'Music & Chill' && data.emoji == '🎧' && data.get('description', '') == 'Relax, chat & share good vibes');
+    }
+
     // 1. User profiles: strictly owner-only; verified email + SHA-256 emailHash bound; delete blocked
     match /users/{uid} {
       allow get: if isOwner(uid);
@@ -596,6 +607,73 @@ service cloud.firestore {
           && (get(/databases/$(database)/documents/callSignals/$(callId)).data.fromUid == request.auth.uid
             || get(/databases/$(database)/documents/callSignals/$(callId)).data.toUid == request.auth.uid);
         allow update: if false;
+      }
+    }
+
+    // 11. Public Hangout Chatrooms (verified email required; NO email addresses stored or exposed; strict sender & default-room protection)
+    match /chatRooms/{roomId} {
+      allow get, list: if isAuthenticated() && request.auth.token.email_verified == true;
+      allow create: if isAuthenticated()
+        && request.auth.token.email_verified == true
+        && isStrLen(roomId, 3, 64)
+        && roomId.matches('^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$')
+        && hasRequired(['id', 'name', 'emoji', 'createdBy', 'createdByName', 'createdAt'])
+        && hasOnly(['id', 'name', 'emoji', 'description', 'createdBy', 'createdByName', 'createdAt'])
+        && request.resource.data.id == roomId
+        && request.resource.data.createdBy == request.auth.uid
+        && isStrLen(request.resource.data.name, 2, 40)
+        && isStrLen(request.resource.data.emoji, 1, 8)
+        && request.resource.data.get('description', '') is string
+        && request.resource.data.get('description', '').size() <= 120
+        && (!isDefaultRoom(roomId) || matchesDefaultRoomMeta(roomId, request.resource.data))
+        && myUserExists()
+        && request.resource.data.createdByName == myUserData().displayName
+        && isNearServerTime(request.resource.data.createdAt);
+      allow update, delete: if false;
+
+      match /messages/{msgId} {
+        allow get, list: if isAuthenticated() && request.auth.token.email_verified == true;
+        allow create: if isAuthenticated()
+          && request.auth.token.email_verified == true
+          && exists(/databases/$(database)/documents/chatRooms/$(roomId))
+          && hasRequired(['senderUid', 'senderName', 'senderUsername', 'text', 'createdAt'])
+          && hasOnly(['senderUid', 'senderName', 'senderUsername', 'senderPhoto', 'text', 'gameId', 'gameName', 'reaction', 'createdAt'])
+          && request.resource.data.senderUid == request.auth.uid
+          && myUserExists()
+          && request.resource.data.senderName == myUserData().displayName
+          && request.resource.data.senderUsername == myUserData().username
+          && request.resource.data.get('senderPhoto', '') is string
+          && request.resource.data.get('senderPhoto', '').size() <= 2048
+          && (request.resource.data.get('senderPhoto', '') == ''
+            || (request.resource.data.get('senderPhoto', '').matches('^https://.*')
+              && request.resource.data.get('senderPhoto', '') == myUserData().get('photoURL', '')))
+          && isStrLen(request.resource.data.text, 1, 500)
+          && request.resource.data.text.matches('[\\s\\S]*\\S[\\s\\S]*')
+          && request.resource.data.get('gameId', '') is string
+          && request.resource.data.get('gameName', '') is string
+          && request.resource.data.get('reaction', '') is string
+          && (
+            (request.resource.data.get('reaction', '') in ['😂', '🔥', '👏', '❤️', '😮', '🎉']
+              && request.resource.data.text == request.resource.data.reaction
+              && request.resource.data.get('gameId', '') == ''
+              && request.resource.data.get('gameName', '') == '')
+            || (request.resource.data.get('reaction', '') == ''
+              && request.resource.data.get('gameId', '') != ''
+              && request.resource.data.get('gameId', '').matches('^[a-z0-9-]{1,40}$')
+              && request.resource.data.get('gameName', '').size() >= 1
+              && request.resource.data.get('gameName', '').size() <= 60)
+            || (request.resource.data.get('reaction', '') == ''
+              && request.resource.data.get('gameId', '') == ''
+              && request.resource.data.get('gameName', '') == '')
+          )
+          && isNearServerTime(request.resource.data.createdAt);
+        allow update: if false;
+        allow delete: if isAuthenticated()
+          && request.auth.token.email_verified == true
+          && (resource.data.senderUid == request.auth.uid
+            || (!isDefaultRoom(roomId)
+              && exists(/databases/$(database)/documents/chatRooms/$(roomId))
+              && get(/databases/$(database)/documents/chatRooms/$(roomId)).data.createdBy == request.auth.uid));
       }
     }
 
