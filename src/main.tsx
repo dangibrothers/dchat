@@ -1,6 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
+import { TapRippleLayer } from './components/TapRippleLayer';
 import './index.css';
 import { unlockAudio } from './utils/sounds';
 
@@ -25,5 +26,6 @@ window.addEventListener('keydown', onFirstGesture, { passive: true });
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <App />
+    <TapRippleLayer />
   </React.StrictMode>
 );

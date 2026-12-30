@@ -460,7 +460,7 @@ export default function App() {
       subscribeIncomingCalls(profile.uid, (list) => {
         if (list.length > 0 && !outgoingCall) {
           const call = list[0];
-          setIncomingCall(call);
+          setIncomingCall((prev) => (prev ? prev : call));
           if (document.hidden && lastNotifiedCallIdRef.current !== call.id) {
             lastNotifiedCallIdRef.current = call.id;
             void showSystemNotification({
@@ -471,7 +471,8 @@ export default function App() {
             });
           }
         } else if (list.length === 0) {
-          setIncomingCall(null);
+          // Do NOT clear incomingCall here — when the receiver picks up, status becomes 'answered'
+          // and leaves the 'ringing' query. CallOverlay monitors the call doc directly and ends cleanly.
           lastNotifiedCallIdRef.current = null;
         }
       }),
@@ -2116,6 +2117,11 @@ export default function App() {
 
       {(outgoingCall || incomingCall) && (
         <CallOverlay
+          key={
+            outgoingCall
+              ? `out_${outgoingCall.peer.uid}_${outgoingCall.callType}`
+              : `in_${incomingCall?.id}`
+          }
           me={profile}
           outgoingTarget={outgoingCall}
           incomingSignal={incomingCall}

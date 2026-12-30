@@ -18,13 +18,17 @@ import {
 } from '../services/relayService';
 import type { CallLogEntry, CallSignal, Contact, UserProfile } from '../types';
 import { formatDuration } from '../utils/format';
-import { IncomingRingtone, OutgoingCallTone } from '../utils/sounds';
+import { IncomingRingtone, OutgoingCallTone, unlockAudio } from '../utils/sounds';
 import { Avatar } from './Avatar';
 
 const RTC_CONFIG: RTCConfiguration = {
+  iceCandidatePoolSize: 4,
   iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' },
+    { urls: 'stun:stun3.l.google.com:19302' },
+    { urls: 'stun:stun4.l.google.com:19302' },
   ],
 };
 
@@ -50,43 +54,156 @@ export const CallOverlay: React.FC<CallOverlayProps> = ({
   const [status, setStatus] = useState<'ringing' | 'connecting' | 'connected' | 'ended'>(
     isIncoming ? 'ringing' : 'connecting'
   );
+  const [peerAnswered, setPeerAnswered] = useState(false);
   const [muted, setMuted] = useState(false);
   const [speakerOn, setSpeakerOn] = useState(true);
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
   const [elapsedSec, setElapsedSec] = useState(0);
   const [mediaError, setMediaError] = useState('');
+  const [audioBlocked, setAudioBlocked] = useState(false);
 
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
+  const remoteStreamRef = useRef<MediaStream>(new MediaStream());
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
   const callIdRef = useRef<string | null>(incomingSignal?.id || null);
-  const ringtoneRef = useRef<IncomingRingtone>(new IncomingRingtone());
-  const callingToneRef = useRef<OutgoingCallTone>(new OutgoingCallTone());
+  const ringtoneRef = useRef<IncomingRingtone | null>(null);
+  const callingToneRef = useRef<OutgoingCallTone | null>(null);
   const startedAtRef = useRef<number | null>(null);
   const endedRef = useRef(false);
+  const speakerOnRef = useRef(true);
+  speakerOnRef.current = speakerOn;
+
+  const localPendingCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
+  const remotePendingCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
+  const latestOfferRef = useRef<string | null>(incomingSignal?.offer || null);
+  const offerWaiterRef = useRef<((offer: string) => void) | null>(null);
+  const unsubDocRef = useRef<(() => void) | null>(null);
+  const unsubCandRef = useRef<(() => void) | null>(null);
+  const disconnectTimerRef = useRef<number | null>(null);
+
+  const getRingtone = () => {
+    if (!ringtoneRef.current) ringtoneRef.current = new IncomingRingtone();
+    return ringtoneRef.current;
+  };
+  const getCallingTone = () => {
+    if (!callingToneRef.current) callingToneRef.current = new OutgoingCallTone();
+    return callingToneRef.current;
+  };
+
+  const stopAllTones = () => {
+    ringtoneRef.current?.stop();
+    callingToneRef.current?.stop();
+  };
+
+  const attachAndPlayRemote = () => {
+    const stream = remoteStreamRef.current;
+    if (callType === 'video') {
+      const videoEl = remoteVideoRef.current;
+      if (videoEl) {
+        if (videoEl.srcObject !== stream) videoEl.srcObject = stream;
+        videoEl.muted = !speakerOnRef.current;
+        videoEl.volume = 1;
+        videoEl
+          .play()
+          .then(() => setAudioBlocked(false))
+          .catch(() => setAudioBlocked(true));
+      }
+      // Keep separate <audio> silent on video calls so voice never echoes
+      if (remoteAudioRef.current) {
+        remoteAudioRef.current.muted = true;
+        remoteAudioRef.current.srcObject = null;
+      }
+    } else {
+      const audioEl = remoteAudioRef.current;
+      if (audioEl) {
+        if (audioEl.srcObject !== stream) audioEl.srcObject = stream;
+        audioEl.muted = !speakerOnRef.current;
+        audioEl.volume = 1;
+        audioEl
+          .play()
+          .then(() => setAudioBlocked(false))
+          .catch(() => setAudioBlocked(true));
+      }
+    }
+  };
+
+  const flushRemoteCandidates = async (pc: RTCPeerConnection) => {
+    const queued = remotePendingCandidatesRef.current.splice(0);
+    for (const cand of queued) {
+      try {
+        await pc.addIceCandidate(new RTCIceCandidate(cand));
+      } catch {
+        // ignore stale/incompatible candidate
+      }
+    }
+  };
+
+  const flushLocalCandidates = (callId: string) => {
+    const queued = localPendingCandidatesRef.current.splice(0);
+    for (const cand of queued) {
+      void addIceCandidate(callId, me.uid, cand);
+    }
+  };
+
+  const queueRemoteCandidate = async (pc: RTCPeerConnection, cand: RTCIceCandidateInit) => {
+    if (!pc.remoteDescription) {
+      remotePendingCandidatesRef.current.push(cand);
+      return;
+    }
+    try {
+      await pc.addIceCandidate(new RTCIceCandidate(cand));
+    } catch {
+      // ignore out-of-order candidate
+    }
+  };
+
+  const markConnected = () => {
+    if (endedRef.current) return;
+    if (disconnectTimerRef.current) {
+      window.clearTimeout(disconnectTimerRef.current);
+      disconnectTimerRef.current = null;
+    }
+    stopAllTones();
+    setPeerAnswered(true);
+    setStatus('connected');
+    if (!startedAtRef.current) startedAtRef.current = Date.now();
+    attachAndPlayRemote();
+  };
 
   const finalize = (outcome: CallLogEntry['outcome']) => {
     if (endedRef.current) return;
     endedRef.current = true;
-    ringtoneRef.current.stop();
-    callingToneRef.current.stop();
+    stopAllTones();
+
+    if (disconnectTimerRef.current) {
+      window.clearTimeout(disconnectTimerRef.current);
+      disconnectTimerRef.current = null;
+    }
+    unsubDocRef.current?.();
+    unsubDocRef.current = null;
+    unsubCandRef.current?.();
+    unsubCandRef.current = null;
 
     const durationSec = startedAtRef.current
       ? Math.max(0, Math.round((Date.now() - startedAtRef.current) / 1000))
       : 0;
 
     localStreamRef.current?.getTracks().forEach((t) => t.stop());
+    localStreamRef.current = null;
+    remoteStreamRef.current.getTracks().forEach((t) => t.stop());
     pcRef.current?.close();
     pcRef.current = null;
 
     if (callIdRef.current) {
       const id = callIdRef.current;
-      updateCallSignal(id, { status: outcome === 'rejected' ? 'rejected' : 'ended' })
+      const finalStatus = outcome === 'rejected' ? 'rejected' : 'ended';
+      updateCallSignal(id, { status: finalStatus })
         .catch(() => {})
         .finally(() => {
-          setTimeout(() => cleanupCallSignal(id), 1500);
+          setTimeout(() => cleanupCallSignal(id), 3000);
         });
     }
 
@@ -103,45 +220,76 @@ export const CallOverlay: React.FC<CallOverlayProps> = ({
     });
   };
 
-  const setupPeerConnection = async (callId: string, mode: 'user' | 'environment') => {
+  const setupPeerConnection = async (mode: 'user' | 'environment') => {
     const stream = await navigator.mediaDevices.getUserMedia({
-      audio: true,
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
       video: callType === 'video' ? { facingMode: mode } : false,
     });
     localStreamRef.current = stream;
+
     if (localVideoRef.current && callType === 'video') {
       localVideoRef.current.srcObject = stream;
+      localVideoRef.current.play().catch(() => {});
     }
 
     const pc = new RTCPeerConnection(RTC_CONFIG);
     pcRef.current = pc;
 
-    stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+    stream.getTracks().forEach((track) => {
+      track.enabled = true;
+      pc.addTrack(track, stream);
+    });
 
     pc.onicecandidate = (e) => {
-      if (e.candidate) {
-        addIceCandidate(callId, me.uid, e.candidate.toJSON());
+      if (!e.candidate) return;
+      const init = e.candidate.toJSON();
+      if (callIdRef.current) {
+        void addIceCandidate(callIdRef.current, me.uid, init);
+      } else {
+        localPendingCandidatesRef.current.push(init);
       }
     };
 
     pc.ontrack = (e) => {
-      const [remoteStream] = e.streams;
-      if (callType === 'video' && remoteVideoRef.current) {
-        remoteVideoRef.current.srcObject = remoteStream;
+      const remote = remoteStreamRef.current;
+      // Add individual track to support browsers where e.streams is empty
+      const incomingTracks = e.streams?.[0]?.getTracks() || [e.track];
+      for (const track of incomingTracks) {
+        if (!remote.getTracks().some((t) => t.id === track.id)) {
+          remote.addTrack(track);
+        }
       }
-      if (remoteAudioRef.current) {
-        remoteAudioRef.current.srcObject = remoteStream;
+      attachAndPlayRemote();
+    };
+
+    const handleConnChange = () => {
+      const state = pc.connectionState;
+      const iceState = pc.iceConnectionState;
+      if (state === 'connected' || iceState === 'connected' || iceState === 'completed') {
+        markConnected();
+      } else if (state === 'failed' || iceState === 'failed') {
+        finalize(startedAtRef.current ? 'answered' : 'ended');
+      } else if (state === 'disconnected' || iceState === 'disconnected') {
+        if (!disconnectTimerRef.current) {
+          disconnectTimerRef.current = window.setTimeout(() => {
+            if (!endedRef.current && pcRef.current) {
+              const s = pcRef.current.connectionState;
+              const i = pcRef.current.iceConnectionState;
+              if (s === 'disconnected' || s === 'failed' || i === 'disconnected' || i === 'failed') {
+                finalize(startedAtRef.current ? 'answered' : 'ended');
+              }
+            }
+          }, 5000);
+        }
       }
     };
 
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'connected') {
-        setStatus('connected');
-        if (!startedAtRef.current) startedAtRef.current = Date.now();
-      } else if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed') {
-        finalize('ended');
-      }
-    };
+    pc.onconnectionstatechange = handleConnChange;
+    pc.oniceconnectionstatechange = handleConnChange;
 
     return pc;
   };
@@ -160,29 +308,37 @@ export const CallOverlay: React.FC<CallOverlayProps> = ({
   // Incoming ringing sound & Outgoing calling (ringback) sound
   useEffect(() => {
     if (isIncoming && status === 'ringing') {
-      callingToneRef.current.stop();
-      ringtoneRef.current.start();
-    } else if (!isIncoming && status === 'connecting') {
-      ringtoneRef.current.stop();
-      callingToneRef.current.start();
+      callingToneRef.current?.stop();
+      getRingtone().start();
+    } else if (!isIncoming && status === 'connecting' && !peerAnswered) {
+      ringtoneRef.current?.stop();
+      getCallingTone().start();
     } else {
-      ringtoneRef.current.stop();
-      callingToneRef.current.stop();
+      stopAllTones();
     }
     return () => {
-      ringtoneRef.current.stop();
-      callingToneRef.current.stop();
+      stopAllTones();
     };
-  }, [isIncoming, status]);
+  }, [isIncoming, status, peerAnswered]);
 
-  // Outgoing call setup
+  // Outgoing call setup: create offer FIRST so receiver gets it immediately on ring
   useEffect(() => {
     if (!outgoingTarget) return;
-    let unsubDoc: (() => void) | null = null;
-    let unsubCand: (() => void) | null = null;
+    unlockAudio();
 
     const startOutgoing = async () => {
       try {
+        const pc = await setupPeerConnection(facingMode);
+        if (endedRef.current) {
+          pc.close();
+          return;
+        }
+        const offer = await pc.createOffer({
+          offerToReceiveAudio: true,
+          offerToReceiveVideo: callType === 'video',
+        });
+        await pc.setLocalDescription(offer);
+
         const callId = await createCallSignal({
           fromUid: me.uid,
           fromName: me.displayName,
@@ -190,89 +346,146 @@ export const CallOverlay: React.FC<CallOverlayProps> = ({
           toUid: outgoingTarget.peer.uid,
           callType: outgoingTarget.callType,
           status: 'ringing',
+          offer: JSON.stringify(offer),
           createdAt: Date.now(),
           updatedAt: Date.now(),
         });
+
+        if (endedRef.current) {
+          void updateCallSignal(callId, { status: 'ended' }).then(() =>
+            setTimeout(() => cleanupCallSignal(callId), 3000)
+          );
+          return;
+        }
+
         callIdRef.current = callId;
+        flushLocalCandidates(callId);
 
-        const pc = await setupPeerConnection(callId, facingMode);
-        const offer = await pc.createOffer();
-        await pc.setLocalDescription(offer);
-        await updateCallSignal(callId, { offer: JSON.stringify(offer) });
-
-        unsubCand = subscribeIceCandidates(callId, me.uid, async (cand) => {
-          try {
-            await pc.addIceCandidate(new RTCIceCandidate(cand));
-          } catch {
-            // ignore out-of-order candidate
-          }
+        unsubCandRef.current = subscribeIceCandidates(callId, me.uid, (cand) => {
+          void queueRemoteCandidate(pc, cand);
         });
 
-        unsubDoc = subscribeCallDoc(callId, async (sig) => {
+        unsubDocRef.current = subscribeCallDoc(callId, async (sig) => {
           if (!sig || sig.status === 'rejected') {
             finalize('rejected');
             return;
           }
           if (sig.status === 'ended') {
-            finalize('ended');
+            finalize(startedAtRef.current ? 'answered' : 'ended');
             return;
           }
+          if (sig.status === 'answered') {
+            setPeerAnswered(true);
+            callingToneRef.current?.stop();
+          }
           if (sig.answer && !pc.currentRemoteDescription) {
-            await pc.setRemoteDescription(new RTCSessionDescription(JSON.parse(sig.answer)));
-            setStatus('connected');
-            if (!startedAtRef.current) startedAtRef.current = Date.now();
+            try {
+              await pc.setRemoteDescription(new RTCSessionDescription(JSON.parse(sig.answer)));
+              await flushRemoteCandidates(pc);
+              setPeerAnswered(true);
+              callingToneRef.current?.stop();
+              if (!startedAtRef.current) startedAtRef.current = Date.now();
+              setStatus('connected');
+              attachAndPlayRemote();
+            } catch {
+              // ignore duplicate description errors
+            }
           }
         });
       } catch {
         setMediaError('Camera or microphone permission is required to place a call.');
+        stopAllTones();
       }
     };
 
-    startOutgoing();
+    void startOutgoing();
     return () => {
-      unsubDoc?.();
-      unsubCand?.();
+      unsubDocRef.current?.();
+      unsubCandRef.current?.();
+      if (disconnectTimerRef.current) window.clearTimeout(disconnectTimerRef.current);
+      stopAllTones();
+      localStreamRef.current?.getTracks().forEach((t) => t.stop());
+      pcRef.current?.close();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Incoming call monitor (detect if caller hangs up while ringing)
+  // Incoming call monitor (detect if caller hangs up while ringing/active & keep latest offer)
   useEffect(() => {
     if (!incomingSignal) return;
     const unsub = subscribeCallDoc(incomingSignal.id, (sig) => {
-      if (!sig || sig.status === 'ended') {
-        finalize(startedAtRef.current ? 'ended' : 'missed');
+      if (sig?.offer) {
+        latestOfferRef.current = sig.offer;
+        if (offerWaiterRef.current) {
+          offerWaiterRef.current(sig.offer);
+          offerWaiterRef.current = null;
+        }
+      }
+      if (!sig || sig.status === 'ended' || sig.status === 'rejected') {
+        finalize(startedAtRef.current ? 'answered' : 'missed');
       }
     });
-    return () => unsub();
+    unsubDocRef.current = unsub;
+    return () => {
+      unsub();
+      unsubCandRef.current?.();
+      if (disconnectTimerRef.current) window.clearTimeout(disconnectTimerRef.current);
+      stopAllTones();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [incomingSignal?.id]);
 
+  const waitForOffer = (timeoutMs = 8000): Promise<string> => {
+    if (latestOfferRef.current) return Promise.resolve(latestOfferRef.current);
+    return new Promise((resolve, reject) => {
+      const timer = window.setTimeout(() => {
+        offerWaiterRef.current = null;
+        reject(new Error('Call setup timed out.'));
+      }, timeoutMs);
+      offerWaiterRef.current = (offer) => {
+        window.clearTimeout(timer);
+        resolve(offer);
+      };
+    });
+  };
+
   const handleAnswer = async () => {
     if (!incomingSignal) return;
-    ringtoneRef.current.stop();
+    unlockAudio();
+    stopAllTones();
+    setMediaError('');
     setStatus('connecting');
+    setPeerAnswered(true);
+
     try {
-      const pc = await setupPeerConnection(incomingSignal.id, facingMode);
-      if (incomingSignal.offer) {
-        await pc.setRemoteDescription(new RTCSessionDescription(JSON.parse(incomingSignal.offer)));
+      const pc = await setupPeerConnection(facingMode);
+      const offerJson = await waitForOffer();
+      if (endedRef.current) {
+        pc.close();
+        return;
       }
+
+      await pc.setRemoteDescription(new RTCSessionDescription(JSON.parse(offerJson)));
+      await flushRemoteCandidates(pc);
+
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
+
+      callIdRef.current = incomingSignal.id;
+      flushLocalCandidates(incomingSignal.id);
+
+      unsubCandRef.current = subscribeIceCandidates(incomingSignal.id, me.uid, (cand) => {
+        void queueRemoteCandidate(pc, cand);
+      });
+
       await updateCallSignal(incomingSignal.id, {
         status: 'answered',
         answer: JSON.stringify(answer),
       });
+
       startedAtRef.current = Date.now();
       setStatus('connected');
-
-      subscribeIceCandidates(incomingSignal.id, me.uid, async (cand) => {
-        try {
-          await pc.addIceCandidate(new RTCIceCandidate(cand));
-        } catch {
-          // ignore
-        }
-      });
+      attachAndPlayRemote();
     } catch {
       setMediaError('Could not access microphone/camera to answer the call.');
     }
@@ -280,14 +493,24 @@ export const CallOverlay: React.FC<CallOverlayProps> = ({
 
   const toggleMute = () => {
     const next = !muted;
-    localStreamRef.current?.getAudioTracks().forEach((t) => (t.enabled = !next));
+    localStreamRef.current?.getAudioTracks().forEach((t) => {
+      t.enabled = !next;
+    });
     setMuted(next);
   };
 
   const toggleSpeaker = () => {
     const next = !speakerOn;
-    if (remoteAudioRef.current) remoteAudioRef.current.muted = !next;
-    if (remoteVideoRef.current) remoteVideoRef.current.muted = !next;
+    speakerOnRef.current = next;
+    if (callType === 'video') {
+      if (remoteVideoRef.current) {
+        remoteVideoRef.current.muted = !next;
+        if (next) remoteVideoRef.current.play().catch(() => {});
+      }
+    } else if (remoteAudioRef.current) {
+      remoteAudioRef.current.muted = !next;
+      if (next) remoteAudioRef.current.play().catch(() => {});
+    }
     setSpeakerOn(next);
   };
 
@@ -303,20 +526,41 @@ export const CallOverlay: React.FC<CallOverlayProps> = ({
       if (sender && newTrack) {
         await sender.replaceTrack(newTrack);
       }
-      localStreamRef.current?.getVideoTracks().forEach((t) => t.stop());
+      const oldTrack = localStreamRef.current?.getVideoTracks()[0];
       if (localStreamRef.current && newTrack) {
-        localStreamRef.current.removeTrack(localStreamRef.current.getVideoTracks()[0]);
+        if (oldTrack) {
+          oldTrack.stop();
+          localStreamRef.current.removeTrack(oldTrack);
+        }
         localStreamRef.current.addTrack(newTrack);
       }
-      if (localVideoRef.current) localVideoRef.current.srcObject = localStreamRef.current;
+      if (localVideoRef.current && localStreamRef.current) {
+        localVideoRef.current.srcObject = localStreamRef.current;
+        localVideoRef.current.play().catch(() => {});
+      }
       setFacingMode(nextMode);
     } catch {
       // ignore if device only has one camera
     }
   };
 
+  const handleOverlayTap = () => {
+    unlockAudio();
+    if (audioBlocked) {
+      attachAndPlayRemote();
+    }
+    if (isIncoming && status === 'ringing') {
+      getRingtone().start();
+    } else if (!isIncoming && status === 'connecting' && !peerAnswered) {
+      getCallingTone().start();
+    }
+  };
+
   return (
-    <div className="fixed inset-0 z-50 bg-[#0b141a] text-white flex flex-col justify-between overflow-hidden">
+    <div
+      onPointerDown={handleOverlayTap}
+      className="fixed inset-0 z-50 bg-[#0b141a] text-white flex flex-col justify-between overflow-hidden"
+    >
       <audio ref={remoteAudioRef} autoPlay playsInline />
 
       {callType === 'video' ? (
@@ -347,23 +591,46 @@ export const CallOverlay: React.FC<CallOverlayProps> = ({
       )}
 
       {/* Top Caller Info */}
-      <div className="relative z-10 flex flex-col items-center pt-16 sm:pt-20 px-6 text-center">
-        <div className="relative">
-          {status === 'ringing' && (
-            <div className="absolute inset-0 rounded-full dc-bg-primary animate-ring-pulse" />
-          )}
-          <Avatar src={peerPhoto} name={peerName} size="xl" className="relative z-10 shadow-2xl" />
-        </div>
-        <h2 className="mt-5 text-2xl font-bold tracking-tight">{peerName}</h2>
-        <p className="text-sm text-white/75 mt-1">
+      <div
+        className={`relative z-10 flex flex-col items-center px-6 text-center transition-all ${
+          callType === 'video' && status === 'connected' ? 'pt-10' : 'pt-16 sm:pt-20'
+        }`}
+      >
+        {(callType === 'audio' || status !== 'connected') && (
+          <div className="relative mb-5">
+            {(status === 'ringing' || (status === 'connecting' && !peerAnswered)) && (
+              <div className="absolute inset-0 rounded-full dc-bg-primary animate-ring-pulse" />
+            )}
+            <Avatar src={peerPhoto} name={peerName} size="xl" className="relative z-10 shadow-2xl" />
+          </div>
+        )}
+        <h2 className="text-2xl font-bold tracking-tight drop-shadow">{peerName}</h2>
+        <p className="text-sm text-white/80 mt-1 drop-shadow">
           {mediaError
             ? mediaError
             : status === 'ringing'
               ? `Incoming ${callType} call…`
               : status === 'connecting'
-                ? `Calling (${callType})…`
+                ? peerAnswered
+                  ? 'Connecting…'
+                  : `Calling (${callType})…`
                 : formatDuration(elapsedSec)}
         </p>
+
+        {audioBlocked && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              unlockAudio();
+              attachAndPlayRemote();
+            }}
+            className="mt-4 inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full dc-bg-primary text-white text-xs font-semibold shadow-lg animate-fade-up"
+          >
+            <Volume2 className="w-3.5 h-3.5" />
+            Tap for sound
+          </button>
+        )}
       </div>
 
       {/* Bottom Controls */}
@@ -372,17 +639,23 @@ export const CallOverlay: React.FC<CallOverlayProps> = ({
           <>
             <button
               type="button"
-              onClick={() => finalize('rejected')}
+              onClick={(e) => {
+                e.stopPropagation();
+                finalize('rejected');
+              }}
               aria-label="Decline call"
-              className="w-16 h-16 rounded-full bg-red-600 hover:bg-red-700 flex items-center justify-center shadow-lg transition"
+              className="w-16 h-16 rounded-full bg-red-600 hover:bg-red-700 flex items-center justify-center shadow-lg transition active:scale-95"
             >
               <PhoneOff className="w-7 h-7" />
             </button>
             <button
               type="button"
-              onClick={handleAnswer}
+              onClick={(e) => {
+                e.stopPropagation();
+                void handleAnswer();
+              }}
               aria-label="Accept call"
-              className="w-16 h-16 rounded-full dc-bg-primary flex items-center justify-center shadow-lg transition active:scale-95"
+              className="w-16 h-16 rounded-full dc-bg-primary flex items-center justify-center shadow-lg transition active:scale-95 animate-pulse"
             >
               <Phone className="w-7 h-7" />
             </button>
@@ -391,9 +664,12 @@ export const CallOverlay: React.FC<CallOverlayProps> = ({
           <>
             <button
               type="button"
-              onClick={toggleMute}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleMute();
+              }}
               aria-label={muted ? 'Unmute microphone' : 'Mute microphone'}
-              className={`w-13 h-13 p-3.5 rounded-full transition ${
+              className={`p-3.5 rounded-full transition active:scale-95 ${
                 muted ? 'bg-white text-[#0b141a]' : 'bg-white/15 hover:bg-white/25 text-white'
               }`}
             >
@@ -402,9 +678,12 @@ export const CallOverlay: React.FC<CallOverlayProps> = ({
 
             <button
               type="button"
-              onClick={toggleSpeaker}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleSpeaker();
+              }}
               aria-label={speakerOn ? 'Mute speaker' : 'Enable speaker'}
-              className={`p-3.5 rounded-full transition ${
+              className={`p-3.5 rounded-full transition active:scale-95 ${
                 !speakerOn ? 'bg-white text-[#0b141a]' : 'bg-white/15 hover:bg-white/25 text-white'
               }`}
             >
@@ -414,9 +693,12 @@ export const CallOverlay: React.FC<CallOverlayProps> = ({
             {callType === 'video' && (
               <button
                 type="button"
-                onClick={switchCamera}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void switchCamera();
+                }}
                 aria-label="Switch camera"
-                className="p-3.5 rounded-full bg-white/15 hover:bg-white/25 text-white transition"
+                className="p-3.5 rounded-full bg-white/15 hover:bg-white/25 text-white transition active:scale-95"
               >
                 <SwitchCamera className="w-6 h-6" />
               </button>
@@ -424,9 +706,12 @@ export const CallOverlay: React.FC<CallOverlayProps> = ({
 
             <button
               type="button"
-              onClick={() => finalize(startedAtRef.current ? 'answered' : 'ended')}
+              onClick={(e) => {
+                e.stopPropagation();
+                finalize(startedAtRef.current ? 'answered' : 'ended');
+              }}
               aria-label="End call"
-              className="w-14 h-14 rounded-full bg-red-600 hover:bg-red-700 flex items-center justify-center shadow-lg transition"
+              className="w-14 h-14 rounded-full bg-red-600 hover:bg-red-700 flex items-center justify-center shadow-lg transition active:scale-95"
             >
               <PhoneOff className="w-6 h-6" />
             </button>

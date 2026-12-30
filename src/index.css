@@ -172,6 +172,63 @@
   animation: statusProgress 5s linear forwards;
 }
 
+/* Global screen click / tap ripple animation (themed) */
+.dc-tap-ripple {
+  position: fixed;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+@keyframes tapRippleRing {
+  0% {
+    transform: translate(-50%, -50%) scale(0.18);
+    opacity: 0.72;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1.15);
+    opacity: 0;
+  }
+}
+@keyframes tapRippleDot {
+  0% {
+    transform: translate(-50%, -50%) scale(0.6);
+    opacity: 0.55;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1.8);
+    opacity: 0;
+  }
+}
+.dc-tap-ripple-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 58px;
+  height: 58px;
+  border-radius: 9999px;
+  border: 2px solid var(--dc-primary);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--dc-primary) 40%, transparent);
+  animation: tapRippleRing 0.52s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+.dc-tap-ripple-dot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--dc-primary) 55%, white) 0%, transparent 72%);
+  animation: tapRippleDot 0.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dc-tap-ripple {
+    display: none;
+  }
+}
+
 /* Smooth theme color transitions */
 header, nav, .dc-bg-primary, .dc-bg-dark, .dc-bg-soft, .dc-bubble-out {
   transition: background-color 0.25s ease, color 0.25s ease, border-color 0.25s ease;

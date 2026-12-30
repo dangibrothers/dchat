@@ -149,44 +149,58 @@ export function playMessageSent(): void {
 export class OutgoingCallTone {
   private timer: number | null = null;
   private activeNodes: OscillatorNode[] = [];
+  private stopped = true;
 
   start(force = false) {
     this.stop();
     if (!force && !isSoundEnabled()) return;
+    this.stopped = false;
 
     const ringOnce = () => {
+      if (this.stopped) return;
       const ctx = getAudioContext();
       if (!ctx) return;
-      try {
-        const now = ctx.currentTime;
-        const duration = 1.45;
-        // Authentic soft ringback dual-tone (440 Hz + 480 Hz)
-        const gain = ctx.createGain();
-        gain.gain.setValueAtTime(0.0001, now);
-        gain.gain.exponentialRampToValueAtTime(0.075, now + 0.04);
-        gain.gain.setValueAtTime(0.075, now + duration - 0.08);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-        gain.connect(ctx.destination);
 
-        [440, 480].forEach((freq) => {
-          const osc = ctx.createOscillator();
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(freq, now);
-          osc.connect(gain);
-          osc.start(now);
-          osc.stop(now + duration + 0.02);
-          this.activeNodes.push(osc);
-        });
-      } catch {
-        // ignore
+      const schedule = () => {
+        if (this.stopped || ctx.state !== 'running') return;
+        try {
+          const now = ctx.currentTime;
+          const duration = 1.4;
+          // Authentic soft ringback dual-tone (440 Hz + 480 Hz)
+          const gain = ctx.createGain();
+          gain.gain.setValueAtTime(0.0001, now);
+          gain.gain.exponentialRampToValueAtTime(0.14, now + 0.04);
+          gain.gain.setValueAtTime(0.14, now + duration - 0.08);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+          gain.connect(ctx.destination);
+
+          [440, 480].forEach((freq) => {
+            const osc = ctx.createOscillator();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, now);
+            osc.connect(gain);
+            osc.start(now);
+            osc.stop(now + duration + 0.02);
+            this.activeNodes.push(osc);
+          });
+        } catch {
+          // ignore
+        }
+      };
+
+      if (ctx.state === 'suspended') {
+        ctx.resume().then(schedule).catch(() => {});
+      } else {
+        schedule();
       }
     };
 
     ringOnce();
-    this.timer = window.setInterval(ringOnce, 3600);
+    this.timer = window.setInterval(ringOnce, 3200);
   }
 
   stop() {
+    this.stopped = true;
     if (this.timer !== null) {
       window.clearInterval(this.timer);
       this.timer = null;
@@ -207,34 +221,51 @@ export class OutgoingCallTone {
  */
 export class IncomingRingtone {
   private timer: number | null = null;
+  private stopped = true;
 
   start(force = false) {
     this.stop();
     if (!force && !isSoundEnabled()) return;
+    this.stopped = false;
 
     const playCadence = () => {
-      const ctx = getAudioContext();
-      if (!ctx) return;
+      if (this.stopped) return;
       try {
-        const now = ctx.currentTime;
-        // Catchy warm marimba-like ringtone phrase
-        const notes: Array<[number, number, number]> = [
-          [659.25, 0.0, 0.16],
-          [783.99, 0.13, 0.16],
-          [1046.5, 0.26, 0.22],
-          [783.99, 0.45, 0.16],
-          [987.77, 0.58, 0.18],
-          [1174.66, 0.72, 0.34],
-        ];
-        notes.forEach(([freq, offset, dur]) => {
-          playTone(ctx, freq, now + offset, dur, 0.17, 'triangle');
-          playTone(ctx, freq * 2, now + offset, dur * 0.7, 0.04, 'sine');
-        });
         if (navigator.vibrate) {
           navigator.vibrate([350, 180, 350, 180, 450]);
         }
       } catch {
         // ignore
+      }
+      const ctx = getAudioContext();
+      if (!ctx) return;
+
+      const schedule = () => {
+        if (this.stopped || ctx.state !== 'running') return;
+        try {
+          const now = ctx.currentTime;
+          // Catchy warm marimba-like ringtone phrase
+          const notes: Array<[number, number, number]> = [
+            [659.25, 0.0, 0.16],
+            [783.99, 0.13, 0.16],
+            [1046.5, 0.26, 0.22],
+            [783.99, 0.45, 0.16],
+            [987.77, 0.58, 0.18],
+            [1174.66, 0.72, 0.34],
+          ];
+          notes.forEach(([freq, offset, dur]) => {
+            playTone(ctx, freq, now + offset, dur, 0.22, 'triangle');
+            playTone(ctx, freq * 2, now + offset, dur * 0.7, 0.06, 'sine');
+          });
+        } catch {
+          // ignore
+        }
+      };
+
+      if (ctx.state === 'suspended') {
+        ctx.resume().then(schedule).catch(() => {});
+      } else {
+        schedule();
       }
     };
 
@@ -243,6 +274,7 @@ export class IncomingRingtone {
   }
 
   stop() {
+    this.stopped = true;
     if (this.timer !== null) {
       window.clearInterval(this.timer);
       this.timer = null;
