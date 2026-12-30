@@ -2021,10 +2021,6 @@ export default function App() {
       {settingsOpen && (
         <SettingsModal
           me={profile}
-          darkMode={darkMode}
-          onToggleDark={() => setDarkMode((d) => !d)}
-          accentTheme={accentTheme}
-          onChangeAccentTheme={setAccentTheme}
           isInstalled={isInstalled}
           onInstallApp={promptInstall}
           onOpenHiddenVault={() => {

@@ -15,7 +15,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import { hashEmail, normalizeUsername } from '../utils/stripExif';
+import { hashEmail, isValidUsername, normalizeUsername } from '../utils/stripExif';
 import { getPairId } from '../utils/format';
 import type {
   CallSignal,
@@ -57,53 +57,123 @@ export async function getUserProfile(uid: string): Promise<UserProfile | null> {
 
 export async function isUsernameAvailable(username: string, currentUid?: string): Promise<boolean> {
   const norm = normalizeUsername(username);
-  if (!norm) return false;
-  const snap = await getDoc(doc(db, 'usernames', norm));
-  if (!snap.exists()) return true;
-  return snap.data()?.uid === currentUid;
+  if (!isValidUsername(norm)) return false;
+  try {
+    const snap = await getDoc(doc(db, 'usernames', norm));
+    if (!snap.exists()) return true;
+    return snap.data()?.uid === currentUid;
+  } catch {
+    return false;
+  }
 }
 
 export async function saveUserProfile(
   profile: UserProfile,
   previousUsername?: string
-): Promise<void> {
+): Promise<UserProfile> {
   const normUsername = normalizeUsername(profile.username);
-  const emailHash = await hashEmail(profile.email);
-  const now = Date.now();
-  const payload: UserProfile = {
-    ...profile,
-    username: normUsername,
-    email: profile.email.trim().toLowerCase(),
-    emailHash,
-    updatedAt: now,
-    createdAt: profile.createdAt || now,
-  };
+  if (!isValidUsername(normUsername)) {
+    throw new Error('Username must be 3–32 characters (letters, numbers, underscore only).');
+  }
+
+  const cleanDisplayName = profile.displayName.trim().slice(0, 60);
+  if (cleanDisplayName.length < 1) {
+    throw new Error('Display name cannot be empty.');
+  }
+
+  const cleanAbout = (profile.about || '').trim().slice(0, 160);
+  const cleanPhotoURL = profile.photoURL || '';
+  if (cleanPhotoURL.length > 200_000) {
+    throw new Error('Profile photo is too large. Please pick a smaller image.');
+  }
+
+  const now = Math.floor(Date.now());
 
   try {
-    // Check uniqueness first
-    const existing = await getDoc(doc(db, 'usernames', normUsername));
-    if (existing.exists() && existing.data()?.uid !== profile.uid) {
+    // Check uniqueness first before touching users/{uid}
+    const existingLookup = await getDoc(doc(db, 'usernames', normUsername));
+    if (existingLookup.exists() && existingLookup.data()?.uid !== profile.uid) {
       throw new Error(`@${normUsername} is already taken. Please pick another username.`);
     }
 
-    await setDoc(doc(db, 'users', profile.uid), payload);
+    // Read existing user doc to preserve immutable fields (uid, email, emailHash, createdAt) on update
+    const userRef = doc(db, 'users', profile.uid);
+    const existingUserSnap = await getDoc(userRef);
+    const existingUser = existingUserSnap.exists() ? (existingUserSnap.data() as UserProfile) : null;
+
+    const cleanEmail = existingUser
+      ? existingUser.email
+      : profile.email.trim().toLowerCase();
+    const emailHash = existingUser
+      ? existingUser.emailHash
+      : await hashEmail(cleanEmail);
+    const createdAt = existingUser
+      ? existingUser.createdAt
+      : Math.floor(profile.createdAt || now);
+
+    const payload: UserProfile = {
+      uid: profile.uid,
+      displayName: cleanDisplayName,
+      username: normUsername,
+      email: cleanEmail,
+      emailHash,
+      photoURL: cleanPhotoURL,
+      about: cleanAbout,
+      createdAt,
+      updatedAt: now,
+    };
+
+    const prevNorm = normalizeUsername(previousUsername || existingUser?.username || '');
+
+    // Step 1: write users/{uid} first (required by firestore.rules cross-doc validation)
+    await setDoc(userRef, payload);
 
     const lookupData: LookupResult = {
       uid: profile.uid,
       username: normUsername,
-      displayName: profile.displayName,
-      photoURL: profile.photoURL || '',
+      displayName: cleanDisplayName,
+      photoURL: cleanPhotoURL,
     };
 
-    if (previousUsername && normalizeUsername(previousUsername) !== normUsername) {
-      await deleteDoc(doc(db, 'usernames', normalizeUsername(previousUsername))).catch(() => {});
+    // Step 2: claim/update usernames/{normUsername} (roll back users/{uid} if another user raced us)
+    try {
+      await setDoc(doc(db, 'usernames', normUsername), lookupData);
+    } catch (claimErr) {
+      if (existingUser) {
+        await setDoc(userRef, existingUser).catch(() => {});
+      }
+      const code = (claimErr as { code?: string })?.code || '';
+      if (code === 'permission-denied' || code === 'already-exists') {
+        throw new Error(`@${normUsername} is already taken. Please pick another username.`);
+      }
+      throw claimErr;
     }
 
-    await setDoc(doc(db, 'usernames', normUsername), lookupData);
+    // Step 3: update email lookup hash to stay in sync with new username/name/photo
     await setDoc(doc(db, 'emailLookups', emailHash), lookupData);
+
+    // Step 4: release previous username ONLY after new lookups succeed
+    if (prevNorm && prevNorm !== normUsername) {
+      await deleteDoc(doc(db, 'usernames', prevNorm)).catch(() => {});
+    }
+
+    return payload;
   } catch (err) {
-    if (err instanceof Error && err.message.includes('already taken')) throw err;
-    handleFirestoreError(err, OperationType.WRITE, `users/${profile.uid}`);
+    if (
+      err instanceof Error &&
+      (err.message.includes('already taken') ||
+        err.message.includes('Username must be') ||
+        err.message.includes('Display name') ||
+        err.message.includes('too large'))
+    ) {
+      throw err;
+    }
+    console.error('saveUserProfile failed:', err);
+    const code = (err as { code?: string })?.code || '';
+    if (code === 'permission-denied') {
+      throw new Error('Could not save profile. Please verify your email and try again.');
+    }
+    throw new Error('Could not save profile right now. Please try again.');
   }
 }
 

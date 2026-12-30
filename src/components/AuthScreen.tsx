@@ -92,6 +92,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   // Profile onboarding state
   const [displayName, setDisplayName] = useState('');
   const [username, setUsername] = useState('');
+  const [usernameStatus, setUsernameStatus] = useState<
+    'idle' | 'checking' | 'available' | 'taken' | 'invalid'
+  >('idle');
   const [about, setAbout] = useState('Private & encrypted on Dchat');
   const [photoURL, setPhotoURL] = useState('');
 
@@ -156,11 +159,37 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   useEffect(() => {
     if (firebaseUser && needsProfile) {
       setDisplayName(firebaseUser.displayName || firebaseUser.email?.split('@')[0] || '');
-      const suggested = normalizeUsername(firebaseUser.email?.split('@')[0] || 'dchatuser');
-      setUsername(suggested.length >= 3 ? suggested : `${suggested}123`);
+      const rawPrefix = normalizeUsername(firebaseUser.email?.split('@')[0] || 'dchatuser').slice(0, 28);
+      setUsername(rawPrefix.length >= 3 ? rawPrefix : `${rawPrefix || 'user'}_123`);
       setPhotoURL(firebaseUser.photoURL || '');
     }
   }, [firebaseUser, needsProfile]);
+
+  useEffect(() => {
+    if (!firebaseUser || !needsProfile) {
+      setUsernameStatus('idle');
+      return;
+    }
+    const clean = normalizeUsername(username);
+    if (!clean) {
+      setUsernameStatus('idle');
+      return;
+    }
+    if (!isValidUsername(clean)) {
+      setUsernameStatus('invalid');
+      return;
+    }
+    let cancelled = false;
+    setUsernameStatus('checking');
+    const timer = window.setTimeout(async () => {
+      const ok = await isUsernameAvailable(clean, firebaseUser.uid);
+      if (!cancelled) setUsernameStatus(ok ? 'available' : 'taken');
+    }, 350);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [username, firebaseUser, needsProfile]);
 
   const standaloneUrl = typeof window !== 'undefined' ? window.location.href : '';
 
@@ -301,8 +330,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         createdAt: Date.now(),
         updatedAt: Date.now(),
       };
-      await saveUserProfile(profile);
-      onProfileCompleted(profile);
+      const saved = await saveUserProfile(profile);
+      onProfileCompleted(saved);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save your profile.');
     } finally {
@@ -593,9 +622,29 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[#54656f] dark:text-[#8696a0] mb-1.5">
-                Unique @username
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-medium text-[#54656f] dark:text-[#8696a0]">
+                  Unique @username
+                </label>
+                {usernameStatus === 'checking' && (
+                  <span className="text-[11px] text-[#8696a0]">Checking…</span>
+                )}
+                {usernameStatus === 'available' && (
+                  <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                    Available
+                  </span>
+                )}
+                {usernameStatus === 'taken' && (
+                  <span className="text-[11px] font-semibold text-red-600 dark:text-red-400">
+                    Already taken
+                  </span>
+                )}
+                {usernameStatus === 'invalid' && (
+                  <span className="text-[11px] text-amber-600 dark:text-amber-400">
+                    3–32 chars (a–z, 0–9, _)
+                  </span>
+                )}
+              </div>
               <div className="relative">
                 <span className="dc-text-primary font-semibold text-sm absolute left-3.5 top-1/2 -translate-y-1/2">
                   @
@@ -607,21 +656,30 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   value={username}
                   onChange={(e) => setUsername(normalizeUsername(e.target.value))}
                   placeholder="your_username"
-                  className="w-full pl-8 pr-3.5 py-2.5 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] border border-transparent focus:border-[var(--dc-primary)] focus:outline-none"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  className="w-full pl-8 pr-9 py-2.5 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] border border-transparent focus:border-[var(--dc-primary)] focus:outline-none"
                 />
+                {usernameStatus === 'available' && (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-500 absolute right-3 top-1/2 -translate-y-1/2" />
+                )}
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[#54656f] dark:text-[#8696a0] mb-1.5">
-                About
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-medium text-[#54656f] dark:text-[#8696a0]">
+                  Bio
+                </label>
+                <span className="text-[11px] text-[#8696a0]">{about.length}/160</span>
+              </div>
               <input
                 type="text"
                 maxLength={160}
                 value={about}
                 onChange={(e) => setAbout(e.target.value)}
-                placeholder="Hey there! I am using Dchat."
+                placeholder="Write a short bio…"
                 className="w-full px-3.5 py-2.5 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] border border-transparent focus:border-[var(--dc-primary)] focus:outline-none"
               />
             </div>

@@ -10,6 +10,7 @@ import {
   Mail,
   Moon,
   Palette,
+  Pencil,
   Search,
   Shield,
   Smartphone,
@@ -45,11 +46,12 @@ import {
 import {
   acceptFriendRequest,
   findUserExact,
+  isUsernameAvailable,
   rejectFriendRequest,
   saveUserProfile,
   sendFriendRequest,
 } from '../services/relayService';
-import { stripAvatarExif } from '../utils/stripExif';
+import { isValidUsername, normalizeUsername, stripAvatarExif } from '../utils/stripExif';
 import type {
   ChatMessage,
   ChatThread,
@@ -389,14 +391,10 @@ export const NewGroupModal: React.FC<NewGroupModalProps> = ({ friends, onCreate,
   );
 };
 
-// ---------- 3. Settings Modal (Profile, Theme, Encrypted Email Backup & Restore) ----------
+// ---------- 3. Settings Modal (Profile, Encrypted Email Backup & Restore) ----------
 
 interface SettingsModalProps {
   me: UserProfile;
-  darkMode: boolean;
-  accentTheme: ThemeId;
-  onChangeAccentTheme: (t: ThemeId) => void;
-  onToggleDark: () => void;
   onProfileUpdated: (p: UserProfile) => void;
   onRestored: () => void;
   onWipeLocal: () => void;
@@ -407,12 +405,10 @@ interface SettingsModalProps {
   onOpenHiddenVault?: () => void;
 }
 
+const BIO_PRESETS = ['Available', 'Busy', 'At work', 'In a meeting', 'Private on Dchat'];
+
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   me,
-  darkMode,
-  accentTheme,
-  onChangeAccentTheme,
-  onToggleDark,
   onProfileUpdated,
   onRestored,
   onWipeLocal,
@@ -423,9 +419,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onOpenHiddenVault,
 }) => {
   const [displayName, setDisplayName] = useState(me.displayName);
+  const [username, setUsername] = useState(me.username || '');
+  const [usernameStatus, setUsernameStatus] = useState<
+    'idle' | 'current' | 'checking' | 'available' | 'taken' | 'invalid'
+  >(me.username ? 'current' : 'idle');
   const [about, setAbout] = useState(me.about || '');
+  const [bioOpen, setBioOpen] = useState(false);
+  const [bioDraft, setBioDraft] = useState(me.about || '');
+  const [savingBio, setSavingBio] = useState(false);
   const [photoURL, setPhotoURL] = useState(me.photoURL || '');
   const [profileNotice, setProfileNotice] = useState('');
+  const [profileError, setProfileError] = useState('');
+  const [savingProfile, setSavingProfile] = useState(false);
   const [soundsOn, setSoundsOn] = useState<boolean>(() => isSoundEnabled());
   const [previewing, setPreviewing] = useState<'none' | 'calling' | 'ringing'>('none');
   const [notifPerm, setNotifPerm] = useState<string>(() =>
@@ -450,6 +455,33 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     };
   }, []);
 
+  React.useEffect(() => {
+    const clean = normalizeUsername(username);
+    const currentNorm = normalizeUsername(me.username || '');
+    if (!clean) {
+      setUsernameStatus('idle');
+      return;
+    }
+    if (!isValidUsername(clean)) {
+      setUsernameStatus('invalid');
+      return;
+    }
+    if (clean === currentNorm) {
+      setUsernameStatus('current');
+      return;
+    }
+    let cancelled = false;
+    setUsernameStatus('checking');
+    const timer = window.setTimeout(async () => {
+      const ok = await isUsernameAvailable(clean, me.uid);
+      if (!cancelled) setUsernameStatus(ok ? 'available' : 'taken');
+    }, 350);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [username, me.username, me.uid]);
+
   const updateAutoCfg = (patch: Partial<AutoBackupConfig>) => {
     setAutoCfg((prev) => {
       const next = { ...prev, ...patch };
@@ -470,24 +502,86 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [restoreError, setRestoreError] = useState('');
 
   const handleSaveProfile = async () => {
-    const updated: UserProfile = {
-      ...me,
-      displayName: displayName.trim() || me.displayName,
-      about: about.trim(),
-      photoURL,
-      updatedAt: Date.now(),
-    };
-    await saveUserProfile(updated, me.username);
-    onProfileUpdated(updated);
-    setProfileNotice('Profile saved.');
-    setTimeout(() => setProfileNotice(''), 2500);
+    setProfileError('');
+    setProfileNotice('');
+
+    const cleanName = displayName.trim();
+    const cleanUser = normalizeUsername(username);
+
+    if (cleanName.length < 2) {
+      setProfileError('Name must be at least 2 characters.');
+      return;
+    }
+    if (!isValidUsername(cleanUser)) {
+      setProfileError('Username must be 3–32 characters (letters, numbers, underscore only).');
+      return;
+    }
+    if (usernameStatus === 'taken') {
+      setProfileError(`@${cleanUser} is already taken. Choose a different username.`);
+      return;
+    }
+
+    setSavingProfile(true);
+    try {
+      const nextAbout = (bioOpen ? bioDraft : about).trim().slice(0, 160);
+      const updated: UserProfile = {
+        ...me,
+        displayName: cleanName.slice(0, 60),
+        username: cleanUser,
+        about: nextAbout,
+        photoURL,
+        updatedAt: Date.now(),
+      };
+      const saved = await saveUserProfile(updated, me.username);
+      setAbout(saved.about);
+      setBioDraft(saved.about);
+      setUsername(saved.username);
+      setBioOpen(false);
+      onProfileUpdated(saved);
+      setProfileNotice('Profile saved.');
+      setTimeout(() => setProfileNotice(''), 2500);
+    } catch (err) {
+      setProfileError(err instanceof Error ? err.message : 'Could not save profile.');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const handleSaveBio = async () => {
+    setProfileError('');
+    setProfileNotice('');
+    setSavingBio(true);
+    try {
+      const cleanAbout = bioDraft.trim().slice(0, 160);
+      const updated: UserProfile = {
+        ...me,
+        about: cleanAbout,
+        updatedAt: Date.now(),
+      };
+      const saved = await saveUserProfile(updated, me.username);
+      setAbout(saved.about);
+      setBioDraft(saved.about);
+      setBioOpen(false);
+      onProfileUpdated(saved);
+      setProfileNotice('Bio updated.');
+      setTimeout(() => setProfileNotice(''), 2500);
+    } catch (err) {
+      setProfileError(err instanceof Error ? err.message : 'Could not update bio.');
+    } finally {
+      setSavingBio(false);
+    }
   };
 
   const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const clean = await stripAvatarExif(file);
-    setPhotoURL(clean);
+    setProfileError('');
+    try {
+      const clean = await stripAvatarExif(file);
+      setPhotoURL(clean);
+    } catch (err) {
+      setProfileError(err instanceof Error ? err.message : 'Could not process photo.');
+    }
   };
 
   const handleBackupToEmail = async () => {
@@ -569,91 +663,175 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <input type="file" accept="image/*" className="hidden" onChange={handlePhotoChange} />
               </label>
               <div className="flex-1 min-w-0">
-                <p className="text-sm font-semibold text-[#111b21] dark:text-[#e9edef]">
-                  @{me.username}
+                <p className="text-sm font-semibold text-[#111b21] dark:text-[#e9edef] truncate">
+                  {me.username ? `@${me.username}` : 'No username yet'}
                 </p>
                 <p className="text-xs text-[#667781] dark:text-[#8696a0] truncate">{me.email}</p>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <input
-                type="text"
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="Name"
-                className="px-3 py-2 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] focus:outline-none"
-              />
-              <input
-                type="text"
-                value={about}
-                onChange={(e) => setAbout(e.target.value)}
-                placeholder="About"
-                className="px-3 py-2 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] focus:outline-none"
-              />
+            <div className="space-y-2.5">
+              <div>
+                <label className="block text-[11px] font-medium text-[#54656f] dark:text-[#8696a0] mb-1">
+                  Name
+                </label>
+                <input
+                  type="text"
+                  maxLength={60}
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder="Your name"
+                  className="w-full px-3 py-2 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] border border-transparent focus:border-[var(--dc-primary)] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-[11px] font-medium text-[#54656f] dark:text-[#8696a0]">
+                    {me.username ? 'Username' : 'Create username'}
+                  </label>
+                  {usernameStatus === 'current' && (
+                    <span className="text-[11px] text-[#8696a0]">Current</span>
+                  )}
+                  {usernameStatus === 'checking' && (
+                    <span className="text-[11px] text-[#8696a0]">Checking…</span>
+                  )}
+                  {usernameStatus === 'available' && (
+                    <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                      Available
+                    </span>
+                  )}
+                  {usernameStatus === 'taken' && (
+                    <span className="text-[11px] font-semibold text-red-600 dark:text-red-400">
+                      Already taken
+                    </span>
+                  )}
+                  {usernameStatus === 'invalid' && (
+                    <span className="text-[11px] text-amber-600 dark:text-amber-400">
+                      3–32 chars (a–z, 0–9, _)
+                    </span>
+                  )}
+                </div>
+                <div className="relative">
+                  <span className="dc-text-primary font-semibold text-sm absolute left-3 top-1/2 -translate-y-1/2">
+                    @
+                  </span>
+                  <input
+                    type="text"
+                    maxLength={32}
+                    value={username}
+                    onChange={(e) => setUsername(normalizeUsername(e.target.value))}
+                    placeholder="new_username"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    className="w-full pl-7 pr-9 py-2 rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] text-sm text-[#111b21] dark:text-[#e9edef] border border-transparent focus:border-[var(--dc-primary)] focus:outline-none"
+                  />
+                  {usernameStatus === 'available' && (
+                    <Check className="w-4 h-4 text-emerald-500 absolute right-3 top-1/2 -translate-y-1/2" />
+                  )}
+                </div>
+              </div>
+
+              {/* Bio Row + Dedicated Bio Button */}
+              <div className="rounded-xl bg-[#f0f2f5] dark:bg-[#202c33] p-3 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex-1 min-w-0">
+                    <p className="text-[11px] font-medium text-[#54656f] dark:text-[#8696a0]">
+                      Bio
+                    </p>
+                    {!bioOpen && (
+                      <p className="text-sm text-[#111b21] dark:text-[#e9edef] mt-0.5 break-words">
+                        {about.trim() || 'No bio added yet'}
+                      </p>
+                    )}
+                  </div>
+                  {!bioOpen && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBioDraft(about);
+                        setBioOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full dc-bg-soft dc-text-dark text-xs font-semibold shrink-0 transition active:scale-95"
+                    >
+                      <Pencil className="w-3 h-3" />
+                      {about.trim() ? 'Edit Bio' : 'Add Bio'}
+                    </button>
+                  )}
+                </div>
+
+                {bioOpen && (
+                  <div className="space-y-2 animate-fade-up">
+                    <textarea
+                      rows={2}
+                      maxLength={160}
+                      value={bioDraft}
+                      onChange={(e) => setBioDraft(e.target.value)}
+                      placeholder="Write your bio…"
+                      autoFocus
+                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#111b21] text-sm text-[#111b21] dark:text-[#e9edef] border border-transparent focus:border-[var(--dc-primary)] focus:outline-none resize-none"
+                    />
+                    <div className="flex flex-wrap gap-1.5">
+                      {BIO_PRESETS.map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setBioDraft(preset)}
+                          className="px-2.5 py-1 rounded-full bg-white dark:bg-[#111b21] text-[11px] font-medium text-[#54656f] dark:text-[#aebac1] hover:dc-text-dark transition"
+                        >
+                          {preset}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex items-center justify-between pt-0.5">
+                      <span className="text-[11px] text-[#8696a0]">{bioDraft.length}/160</span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBioDraft(about);
+                            setBioOpen(false);
+                          }}
+                          className="px-3 py-1 rounded-full bg-white dark:bg-[#111b21] text-xs font-medium text-[#54656f] dark:text-[#aebac1]"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={savingBio}
+                          onClick={handleSaveBio}
+                          className="px-3.5 py-1 rounded-full dc-bg-primary text-white text-xs font-semibold disabled:opacity-60 transition active:scale-95"
+                        >
+                          {savingBio ? 'Saving…' : 'Save Bio'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
+
+            {profileError && (
+              <div role="alert" className="text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 rounded-lg px-3 py-2">
+                {profileError}
+              </div>
+            )}
+
             <div className="flex items-center justify-between">
-              <span className="text-xs dc-text-primary">{profileNotice}</span>
+              <span className="text-xs dc-text-primary font-medium">{profileNotice}</span>
               <button
                 type="button"
+                disabled={savingProfile || usernameStatus === 'checking'}
                 onClick={handleSaveProfile}
-                className="px-4 py-1.5 rounded-full dc-bg-primary text-white text-xs font-semibold transition active:scale-95"
+                className="px-4 py-1.5 rounded-full dc-bg-primary disabled:opacity-60 text-white text-xs font-semibold transition active:scale-95"
               >
-                Save
+                {savingProfile ? 'Saving…' : 'Save'}
               </button>
             </div>
           </section>
 
           <div className="h-px bg-[#e9edef] dark:bg-[#222d34]" />
-
-          {/* Themes & Dark/Light */}
-          <section className="space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-pink-500 to-orange-400 text-white flex items-center justify-center shadow-sm">
-                  <Palette className="w-4 h-4" />
-                </span>
-                <p className="text-sm font-medium text-[#111b21] dark:text-[#e9edef]">Themes</p>
-              </div>
-              <button
-                type="button"
-                onClick={onToggleDark}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#f0f2f5] dark:bg-[#202c33] text-xs font-semibold text-[#111b21] dark:text-[#e9edef] transition active:scale-95"
-              >
-                {darkMode ? <Moon className="w-3.5 h-3.5 text-sky-400" /> : <Sun className="w-3.5 h-3.5 text-amber-500" />}
-                {darkMode ? 'Dark' : 'Light'}
-              </button>
-            </div>
-            <div className="grid grid-cols-5 gap-2.5">
-              {MESSENGER_THEMES.map((t) => {
-                const active = accentTheme === t.id;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => onChangeAccentTheme(t.id)}
-                    title={t.name}
-                    aria-label={`${t.name} theme`}
-                    className="flex flex-col items-center gap-1 group"
-                  >
-                    <span
-                      style={{ background: t.swatch }}
-                      className={`w-full h-10 rounded-2xl flex items-center justify-center text-white shadow-sm transition group-hover:scale-105 group-active:scale-95 ${
-                        active ? 'ring-2 ring-offset-2 ring-offset-white dark:ring-offset-[#111b21] ring-[#111b21] dark:ring-white' : ''
-                      }`}
-                    >
-                      {active && <Check className="w-4 h-4 stroke-[3]" />}
-                    </span>
-                    <span className={`text-[10px] font-medium truncate w-full text-center ${
-                      active ? 'dc-text-dark font-semibold' : 'text-[#667781] dark:text-[#8696a0]'
-                    }`}>
-                      {t.name}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
 
           {/* Install App */}
           {!isInstalled && onInstallApp && (
